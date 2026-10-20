@@ -1,0 +1,16 @@
+
+# --- research artifacts (large or regenerable; kept locally / on Kaggle) ---
+__pycache__/
+*.pyc
+.DS_Store
+.omc/
+rawdata/
+benchmark_logs/
+data/curves/
+data/nasa_rw/
+data/ckpt/
+paper/mentor_*/
+results/*
+!results/proxy_corr.csv
+!results/stitch_nasa/
+results/stitch_nasa/*_pred.csv

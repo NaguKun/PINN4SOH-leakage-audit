@@ -12,6 +12,22 @@ class DF():
     def __init__(self,args):
         self.normalization = True
         self.normalization_method = args.normalization_method # min-max, z-score
+        # cycle_norm: 'per_battery' (original, min-max per battery, leaks each battery's lifetime)
+        #             'global' (cycle / cycle_scale, same constant for every battery)
+        self.cycle_norm = getattr(args, 'cycle_norm', 'per_battery')
+        # if None, set to the max cycle index of the first path list loaded (the training set)
+        self.cycle_scale = getattr(args, 'cycle_scale', None)
+        # feature_norm: 'per_battery' (original, statistics of each battery's whole life, leaks the test battery's future)
+        #               'train' (statistics of the training batteries, reused for the test batteries)
+        #               'causal' (change from the battery's own baseline: the mean of its first observed cycles,
+        #                         at most baseline_cycles of them, scaled by the training range; uses no future cycle)
+        #               'dual' (the 'train' features followed by the 'causal' features)
+        self.feature_norm = getattr(args, 'feature_norm', 'per_battery')
+        self.baseline_cycles = getattr(args, 'baseline_cycles', 10)
+        # outlier_filter: 'per_battery' (original 3-sigma filter over each battery's whole life, all columns
+        #                 including the SOH label) or 'none' (only rows with non-finite values are dropped)
+        self.outlier_filter = getattr(args, 'outlier_filter', 'per_battery')
+        self.feature_stats = None
         self.args = args
 
     def _3_sigma(self, Ser1):
@@ -49,21 +65,52 @@ class DF():
         df = pd.read_csv(file_name)
         df.insert(df.shape[1]-1,'cycle index',np.arange(df.shape[0]))
 
-        df = self.delete_3_sigma(df)
+        df = self.clean(df)
 
         if nominal_capacity is not None:
             #print(f'nominal_capacity:{nominal_capacity}, capacity max:{df["capacity"].max()}',end=',')
             df['capacity'] = df['capacity']/nominal_capacity
             #print(f'SOH max:{df["capacity"].max()}')
-            f_df = df.iloc[:,:-1]
+            raw = df.iloc[:,:-1]
+            uses_train_stats = self.feature_norm in ('train', 'causal', 'dual')
+            stats = self.feature_stats if uses_train_stats else self._stats(raw)
             if self.normalization_method == 'min-max':
-                f_df = 2*(f_df - f_df.min())/(f_df.max() - f_df.min()) - 1
+                f_df = 2*(raw - stats['min'])/(stats['max'] - stats['min']) - 1
             elif self.normalization_method == 'z-score':
-                f_df = (f_df - f_df.mean())/f_df.std()
+                f_df = (raw - stats['mean'])/stats['std']
+            if self.cycle_norm == 'global':
+                f_df['cycle index'] = 2*df['cycle index']/self.cycle_scale - 1
+            elif uses_train_stats:
+                # per-battery whole-life cycle scaling (as in the original) combined with training-set feature statistics
+                c = df['cycle index']
+                f_df['cycle index'] = 2*(c - c.min())/(c.max() - c.min()) - 1
 
-            df.iloc[:,:-1] = f_df
+            if self.feature_norm in ('causal', 'dual'):
+                features = raw.drop(columns='cycle index')
+                # expanding mean over the first baseline_cycles rows, then frozen: row k only sees rows <= k
+                baseline = features.expanding().mean()
+                baseline.iloc[self.baseline_cycles:] = baseline.iloc[min(self.baseline_cycles, len(baseline)) - 1].values
+                scale = (stats['max'] - stats['min']).drop('cycle index')
+                relative = 2*(features - baseline)/scale
+                relative.columns = [f'{c} (rel)' for c in relative.columns]
+                absolute = f_df.drop(columns='cycle index')
+                parts = [relative] if self.feature_norm == 'causal' else [absolute, relative]
+                f_df = pd.concat(parts + [f_df[['cycle index']]], axis=1)
+
+            df = pd.concat([f_df, df[['capacity']]], axis=1)
 
         return df
+
+    def clean(self, df):
+        if self.outlier_filter == 'per_battery':
+            df = self.delete_3_sigma(df)
+        else:
+            df = df.replace([np.inf, -np.inf], np.nan).dropna().reset_index(drop=True)
+        return df.astype(float)
+
+    @staticmethod
+    def _stats(f_df):
+        return {'min': f_df.min(), 'max': f_df.max(), 'mean': f_df.mean(), 'std': f_df.std()}
 
     def load_one_battery(self,path,nominal_capacity=None):
         '''
@@ -89,16 +136,28 @@ class DF():
         :param batch_size: batch size
         :return: Dataloader
         '''
-        X1, X2, Y1, Y2 = [], [], [], []
+        X1, X2, Y1, Y2, battery_ids = [], [], [], [], []
         if self.args.log_dir is not None and self.args.save_folder is not None:
             save_name = os.path.join(self.args.save_folder,self.args.log_dir)
             write_to_txt(save_name,'data path:')
             write_to_txt(save_name,str(path_list))
+        if self.cycle_norm == 'global' and self.cycle_scale is None:
+            # the training list is loaded first, so the scale comes from training batteries only
+            self.cycle_scale = max(len(pd.read_csv(path)) for path in path_list) - 1
+        if self.feature_norm in ('train', 'causal', 'dual') and self.feature_stats is None:
+            # same convention: statistics come from the training batteries only
+            features = []
+            for path in path_list:
+                df = pd.read_csv(path)
+                df.insert(df.shape[1]-1,'cycle index',np.arange(df.shape[0]))
+                features.append(self.clean(df).iloc[:,:-1])
+            self.feature_stats = self._stats(pd.concat(features, axis=0))
         for path in path_list:
             (x1, y1), (x2, y2) = self.load_one_battery(path, nominal_capacity)
             # print(path)
             # print(x1.shape, x2.shape, y1.shape, y2.shape)
             X1.append(x1)
+            battery_ids.append(np.full(len(x1), len(battery_ids)))
             X2.append(x2)
             Y1.append(y1)
             Y2.append(y2)
@@ -169,7 +228,12 @@ class DF():
                                  shuffle=False)
 
 
-        loader = {'train': train_loader, 'valid': valid_loader, 'test': test_loader,
+        # all samples, shuffled (training loader when validation batteries are held out separately)
+        all_loader = DataLoader(TensorDataset(tensor_X1, tensor_X2, tensor_Y1, tensor_Y2),
+                                batch_size=self.args.batch_size, shuffle=True)
+
+        loader = {'all': all_loader, 'battery_ids': np.concatenate(battery_ids),
+                  'train': train_loader, 'valid': valid_loader, 'test': test_loader,
                   'train_2': train_loader_2,'valid_2': valid_loader_2,
                   'test_3': test_loader_3}
         return loader

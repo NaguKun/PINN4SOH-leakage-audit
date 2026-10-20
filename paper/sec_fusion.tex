@@ -1,0 +1,17 @@
+\section{A method for deployment: fusing sporadic full charges with partial charges}\label{sec:fusion}
+
+The audit leaves two facts that a deployable estimator can exploit. First, a full charge from empty almost measures the capacity (Section~\ref{sec:raw}); a battery management system obtains one only now and then, but when it does, it is the most accurate observation available. Second, a partial charge is available in almost every cycle and carries real information beyond the charge it accumulates, but an estimate from it is noisier and, importantly, biased in a battery-specific way. We therefore propose to treat SOH estimation as causal filtering of a slowly fading state from two observation streams of different quality, and to put the physical prior where it is reliable---in the state dynamics---rather than in a loss term, which Section~\ref{sec:physics} showed to be inert.
+
+\paragraph{Model.} For each battery and cycle $k$, the hidden state is $x_k = (s_k, r_k, b_k)$: the SOH $s_k$, its fade per cycle $r_k$, and the battery-specific bias $b_k$ of the partial-charge estimator. The dynamics are
+\begin{equation}
+s_{k+1} = s_k + r_k, \qquad r_{k+1} = \min(r_k + w^{r}_k,\, 0), \qquad b_{k+1} = b_k + w^{b}_k,
+\end{equation}
+where the clipping encodes that capacity does not grow. Two observations enter as they become available:
+\begin{equation}
+y_k = s_k + b_k + v_k \;\;\text{(every cycle)}, \qquad z_k = s_k + u_k \;\;\text{(every $N$ cycles)},
+\end{equation}
+where $y_k$ is the SOH estimated by gradient boosting from the partial charge window of cycle $k$ (Section~\ref{sec:raw}) and $z_k$ the charged capacity of a full charge, mapped to SOH by a linear regression fitted on training batteries. The full-charge checks make the bias $b_k$ observable, so that the partial estimates are recalibrated to each battery between checks. We also consider a simpler bias estimate, the shrunken mean of $y_j - z_j$ over the checks seen so far, $\hat b_k = \sum_{j \le k,\, j \in \mathcal{C}} (y_j - z_j) / (|\mathcal{C}_{\le k}| + \lambda)$, followed by the same filter without the bias state.
+
+\paragraph{Calibration without test data.} The measurement variances are estimated from validation batteries; the process noises, multipliers of the measurement variances and the shrinkage $\lambda$ are chosen by grid search on validation batteries for each window and check period; and the final estimator is selected on validation batteries among the filter variants, the partial-only filter and the last check with its trend. No test battery enters any of these choices, and every estimate uses only the current and past cycles of its battery.
+
+\paragraph{Baselines.} We compare against the partial estimate alone, the partial-only filter (no checks), the last full-charge check carried forward with and without its trend, and the filter without the bias state, for check periods $N \in \{10, 25, 50, 100\}$ cycles and four partial windows (0.1~V and 0.2~V in the middle of the grid, 0.2~V at its low end and 0.1~V at its high end) on the label-consistent XJTU and TJU groups.

@@ -62,9 +62,9 @@ class Predictor(nn.Module):
         return self.net(x)
 
 class Solution_u(nn.Module):
-    def __init__(self):
+    def __init__(self,input_dim=17):
         super(Solution_u, self).__init__()
-        self.encoder = MLP(input_dim=17,output_dim=32,layers_num=3,hidden_dim=60,droupout=0.2)
+        self.encoder = MLP(input_dim=input_dim,output_dim=32,layers_num=3,hidden_dim=60,droupout=0.2)
         self.predictor = Predictor(input_dim=32)
         self._init_()
 
@@ -84,6 +84,104 @@ class Solution_u(nn.Module):
             elif isinstance(layer,nn.Conv1d):
                 nn.init.xavier_normal_(layer.weight)
                 nn.init.constant_(layer.bias,0)
+
+
+class BoundedParam(nn.Module):
+    '''
+    A global learnable scalar constrained to [lo, hi] via a sigmoid, initialized at init.
+    If lo == hi the value is fixed.
+    '''
+    def __init__(self, init, lo, hi):
+        super(BoundedParam, self).__init__()
+        assert lo == hi or lo < init < hi, f'need lo < init < hi or lo == hi, got {lo}, {init}, {hi}'
+        self.lo, self.hi = lo, hi
+        if hi > lo:
+            ratio = (init - lo) / (hi - lo)
+            self.raw = nn.Parameter(torch.tensor(float(np.log(ratio / (1 - ratio)))))
+        else:
+            self.register_buffer('raw', torch.tensor(0.))
+
+    def forward(self):
+        if self.hi == self.lo:
+            return torch.tensor(self.lo, device=self.raw.device)
+        return self.lo + (self.hi - self.lo) * torch.sigmoid(self.raw)
+
+
+class GrayBoxF(nn.Module):
+    '''
+    Gray-box dynamics:  u_t = f_phys(s; k(x), z, p) + res_scale * r(xt, u)
+
+    s = (t+1)/2 in (0,1] is the aging time (cycle index is min-max scaled to [-1,1], so ds/dt = 1/2).
+    Capacity fade law  SOH(s) = SOH_0 - k1 * s^z - k2 * s^p,  hence
+        f_phys = -(k1 * z * s^(z-1) + k2 * p * s^(p-1)) / 2
+    Chemistry presets (z: SEI growth, sqrt(Q) cycle term, Schmalstieg et al. 2014; p: knee / accelerated fade).
+    Initial values follow per-battery curve fits ("results analysis/graybox curve fit.py"):
+        ncm: z fixed at 0.5, p in [1.5, 6], init 3.5 (XJTU: the sqrt term is negligible, fade is accelerating)
+        lfp: z in [0.3, 0.8], init 0.5, p in [1.5, 6], init 3 (HUST: early sqrt fade plus a knee)
+    Rates k1, k2 >= 0 are predicted per sample from the charging features x.
+
+    knee='onset' replaces the knee term by k2 * g(s - s0)^p with g(d) = softplus(beta*d)/beta (smooth ReLU)
+    and a per-sample onset s0(x) in (0, s0_max), so the knee can start earlier or later for each battery.
+    (Scaling time, s -> s/tau(x), would add nothing: k1, k2 absorb tau^-z and tau^-p.)
+    '''
+    PRESETS = {
+        'ncm': {'z': (0.5, 0.5, 0.5), 'p': (3.5, 1.5, 6.0)},
+        'lfp': {'z': (0.5, 0.3, 0.8), 'p': (3.0, 1.5, 6.0)},
+    }
+
+    def __init__(self, chemistry='ncm', feature_dim=16, res_scale=0.1, s_min=1e-2,
+                 knee='power', s0_max=1.2, beta=20., p_init=None):
+        super(GrayBoxF, self).__init__()
+        assert chemistry in self.PRESETS, f'chemistry must be one of {list(self.PRESETS)}'
+        assert knee in ('power', 'onset'), 'knee must be power or onset'
+        preset = self.PRESETS[chemistry]
+        self.chemistry = chemistry
+        self.feature_dim = feature_dim
+        self.res_scale = res_scale
+        self.s_min = s_min
+        self.z = BoundedParam(*preset['z'])
+        if preset['p'] is not None:
+            # p_init overrides the preset initial value (identifiability check: does p converge from elsewhere?)
+            init, lo, hi = preset['p']
+            self.p = BoundedParam(init if p_init is None else p_init, lo, hi)
+        else:
+            self.p = None
+        self.knee = knee if self.p is not None else 'power'
+        self.s0_max = s0_max
+        self.beta = beta
+        n_rates = 1 if self.p is None else 2
+        if self.knee == 'onset':
+            n_rates += 1  # last output is the knee onset s0
+        self.rate_net = MLP(input_dim=feature_dim, output_dim=n_rates, layers_num=3, hidden_dim=32, droupout=0.)
+        self.residual_net = MLP(input_dim=feature_dim + 2, output_dim=1, layers_num=3, hidden_dim=32, droupout=0.)
+        self.softplus = nn.Softplus()
+
+    def forward(self, xt, u):
+        x = xt[:, 0:self.feature_dim]
+        t = xt[:, -1:]
+        s = torch.clamp((t + 1) / 2, min=self.s_min)
+        out = self.rate_net(x)
+        k = self.softplus(out[:, 0:2])
+        z = self.z()
+        f_phys = k[:, 0:1] * z * s ** (z - 1)
+        if self.knee == 'onset':
+            p = self.p()
+            s0 = self.s0_max * torch.sigmoid(out[:, 2:3])
+            d = self.beta * (s - s0)
+            g = self.softplus(d) / self.beta
+            f_phys = f_phys + k[:, 1:2] * p * g ** (p - 1) * torch.sigmoid(d)
+        elif self.p is not None:
+            p = self.p()
+            f_phys = f_phys + k[:, 1:2] * p * s ** (p - 1)
+        f_phys = -0.5 * f_phys
+        r = self.residual_net(torch.cat([xt, u], dim=1))
+        return f_phys + self.res_scale * r, r
+
+    def physics_params(self):
+        params = {'z': self.z().item()}
+        if self.p is not None:
+            params['p'] = self.p().item()
+        return params
 
 
 def count_parameters(model):
@@ -134,11 +232,25 @@ class PINN(nn.Module):
         self.logger = get_logger(log_dir)
         self._save_args()
 
-        self.solution_u = Solution_u().to(device)
-        self.dynamical_F = MLP(input_dim=35,output_dim=1,
-                               layers_num=args.F_layers_num,
-                               hidden_dim=args.F_hidden_dim,
-                               droupout=0.2).to(device)
+        # feature_dim: number of charging features before the cycle index (16, or 32 for dual-view inputs)
+        feature_dim = getattr(args, 'feature_dim', 16)
+        self.solution_u = Solution_u(input_dim=feature_dim + 1).to(device)
+        # F_type: 'mlp' (black-box F, original paper) or 'graybox' (parameterized degradation law + residual)
+        self.F_type = getattr(args, 'F_type', 'mlp')
+        if self.F_type == 'graybox':
+            self.dynamical_F = GrayBoxF(chemistry=args.chemistry, feature_dim=feature_dim,
+                                        res_scale=getattr(args, 'res_scale', 0.1),
+                                        knee=getattr(args, 'knee', 'power'),
+                                        p_init=getattr(args, 'p_init', None)).to(device)
+        else:
+            # F sees [x, t, u, u_x, u_t]
+            self.dynamical_F = MLP(input_dim=2*feature_dim+3,output_dim=1,
+                                   layers_num=args.F_layers_num,
+                                   hidden_dim=args.F_hidden_dim,
+                                   droupout=0.2).to(device)
+        # penalty on the gray-box residual, so the physical law carries the dynamics
+        self.lambda_r = getattr(args, 'lambda_r', 0.)
+        self.residual = None
 
         # self.optimizer = torch.optim.Adam(self.parameters(), lr=args.warmup_lr)
         self.optimizer1 = torch.optim.Adam(self.solution_u.parameters(), lr=args.warmup_lr)
@@ -229,7 +341,10 @@ class PINN(nn.Module):
                    only_inputs=True,
                    allow_unused=True)[0]
 
-        F = self.dynamical_F(torch.cat([xt,u,u_x,u_t],dim=1))
+        if self.F_type == 'graybox':
+            F, self.residual = self.dynamical_F(xt, u)
+        else:
+            F = self.dynamical_F(torch.cat([xt,u,u_x,u_t],dim=1))
 
         f = u_t - F
         return u,f
@@ -242,7 +357,9 @@ class PINN(nn.Module):
         for iter,(x1,x2,y1,y2) in enumerate(dataloader):
             x1,x2,y1,y2 = x1.to(device),x2.to(device),y1.to(device),y2.to(device)
             u1,f1 = self.forward(x1)
+            r1 = self.residual
             u2,f2 = self.forward(x2)
+            r2 = self.residual
 
             # data loss
             loss1 = 0.5*self.loss_func(u1,y1) + 0.5*self.loss_func(u2,y2)
@@ -257,11 +374,16 @@ class PINN(nn.Module):
             # total loss
             loss = loss1 + self.alpha*loss2 + self.beta*loss3
 
+            # gray-box residual penalty
+            if self.F_type == 'graybox' and self.lambda_r > 0:
+                loss = loss + self.lambda_r*0.5*(torch.mean(r1**2) + torch.mean(r2**2))
+
             self.optimizer1.zero_grad()
             self.optimizer2.zero_grad()
             loss.backward()
             self.optimizer1.step()
             self.optimizer2.step()
+            self.residual = None
 
             loss1_meter.update(loss1.item())
             loss2_meter.update(loss2.item())
@@ -296,6 +418,8 @@ class PINN(nn.Module):
                 [MAE, MAPE, MSE, RMSE] = eval_metrix(pred_label, true_label)
                 info = '[Test] MSE: {:.8f}, MAE: {:.6f}, MAPE: {:.6f}, RMSE: {:.6f}'.format(MSE, MAE, MAPE, RMSE)
                 self.logger.info(info)
+                if self.F_type == 'graybox':
+                    self.logger.info('[Physics] {}'.format(self.dynamical_F.physics_params()))
                 early_stop = 0
 
                 ############################### save ############################################

@@ -1,0 +1,172 @@
+\begin{thebibliography}{23}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Geslin et~al.(2023)]{geslin2023}
+A.~Geslin et~al.
+\newblock Selecting the appropriate features in battery lifetime predictions.
+\newblock \emph{Joule}, 2023.
+\newblock URL
+  \url{https://www.sciencedirect.com/science/article/pii/S2542435123003197}.
+
+\bibitem[Guo et~al.(2026)Guo, Zou, Lai, and Zheng]{guo2026splice}
+D.~Guo, Z.~Zou, X.~Lai, and Y.~Zheng.
+\newblock Data-driven state-of-health estimation by reconstructing virtual
+  full-charge segments.
+\newblock \emph{Batteries}, 12\penalty0 (1):\penalty0 10, 2026.
+\newblock \doi{10.3390/batteries12010010}.
+
+\bibitem[Kapoor and Narayanan(2023)]{kapoor2023leakage}
+S.~Kapoor and A.~Narayanan.
+\newblock Leakage and the reproducibility crisis in machine-learning-based
+  science.
+\newblock \emph{Patterns}, 2023.
+\newblock URL \url{https://arxiv.org/abs/2207.07048}.
+
+\bibitem[Li et~al.(2025)Li, Yang, Su, Liu, Chen, Zhang, and Pan]{lipm2025}
+J.~Li, Y.~Yang, H.~Su, J.~Liu, Y.~Chen, J.~Zhang, and L.~Pan.
+\newblock {LiPM}: Foundation model for lithium-ion battery analysis.
+\newblock In \emph{Proceedings of the 31st ACM SIGKDD Conference on Knowledge
+  Discovery and Data Mining}, 2025.
+\newblock \doi{10.1145/3711896.3737027}.
+
+\bibitem[Liu et~al.(2026)Liu, Huang, Peng, et~al.]{liu2026pikan}
+L.~Liu, J.~Huang, B.~Peng, et~al.
+\newblock Physics-informed and interpretable state of health estimation
+  framework for lithium-ion batteries.
+\newblock \emph{Journal of Energy Storage}, 2026.
+\newblock \doi{10.1016/j.est.2026.120860}.
+
+\bibitem[Ma et~al.(2022)]{ma2022hust}
+G.~Ma et~al.
+\newblock Real-time personalized health status prediction of lithium-ion
+  batteries using deep transfer learning.
+\newblock \emph{Energy \& Environmental Science}, 2022.
+
+\bibitem[{Nature Communications}(2024)]{wang2024review}
+{Nature Communications}.
+\newblock Peer review file for ``physics-informed neural network for
+  lithium-ion battery degradation stable modeling and prognosis''.
+\newblock
+  \url{https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-024-48779-z/MediaObjects/41467_2024_48779_MOESM2_ESM.pdf},
+  2024.
+
+\bibitem[{PINN4SOH issue tracker}(2024{\natexlab{a}})]{issue2}
+{PINN4SOH issue tracker}.
+\newblock {PINN4SOH} {GitHub} issue \#2.
+\newblock \url{https://github.com/wang-fujin/PINN4SOH/issues/2},
+  2024{\natexlab{a}}.
+
+\bibitem[{PINN4SOH issue tracker}(2024{\natexlab{b}})]{issue3}
+{PINN4SOH issue tracker}.
+\newblock {PINN4SOH} {GitHub} issue \#3.
+\newblock \url{https://github.com/wang-fujin/PINN4SOH/issues/3},
+  2024{\natexlab{b}}.
+
+\bibitem[{PINN4SOH issue tracker}(2025)]{issue8}
+{PINN4SOH issue tracker}.
+\newblock On the issue of feature normalization, {PINN4SOH} {GitHub} issue \#8.
+\newblock \url{https://github.com/wang-fujin/PINN4SOH/issues/8}, 2025.
+
+\bibitem[Raissi et~al.(2019)Raissi, Perdikaris, and
+  Karniadakis]{raissi2019pinn}
+M.~Raissi, P.~Perdikaris, and G.~E. Karniadakis.
+\newblock Physics-informed neural networks: A deep learning framework for
+  solving forward and inverse problems involving nonlinear partial differential
+  equations.
+\newblock \emph{Journal of Computational Physics}, 378:\penalty0 686--707,
+  2019.
+
+\bibitem[Schmalstieg et~al.(2014)Schmalstieg, K{\"a}bitz, Ecker, and
+  Sauer]{schmalstieg2014}
+J.~Schmalstieg, S.~K{\"a}bitz, M.~Ecker, and D.~U. Sauer.
+\newblock A holistic aging model for {Li(NiMnCo)O2} based 18650 lithium-ion
+  batteries.
+\newblock \emph{Journal of Power Sources}, 257:\penalty0 325--334, 2014.
+
+\bibitem[Severson et~al.(2019)Severson, Attia, Jin, Perkins, Jiang, Yang, Chen,
+  Aykol, Herring, Fraggedakis, Bazant, Harris, Chueh, and Braatz]{severson2019}
+K.~A. Severson, P.~M. Attia, N.~Jin, N.~Perkins, B.~Jiang, Z.~Yang, M.~H. Chen,
+  M.~Aykol, P.~K. Herring, D.~Fraggedakis, M.~Z. Bazant, S.~J. Harris, W.~C.
+  Chueh, and R.~D. Braatz.
+\newblock Data-driven prediction of battery cycle life before capacity
+  degradation.
+\newblock \emph{Nature Energy}, 4:\penalty0 383--391, 2019.
+
+\bibitem[Tan et~al.(2026)Tan, Hong, Li, Huang, and Zhang]{pbt2025}
+R.~Tan, W.~Hong, J.~Li, J.~Huang, and T.-Y. Zhang.
+\newblock Pretrained battery transformer ({PBT}): A foundation model for
+  battery life prediction.
+\newblock \emph{Energy \& Environmental Science}, 2026.
+\newblock arXiv:2512.16334.
+
+\bibitem[Tan et~al.(2025)]{tan2025batterylife}
+R.~Tan et~al.
+\newblock {BatteryLife}: A comprehensive dataset and benchmark for battery life
+  prediction.
+\newblock In \emph{ACM SIGKDD Conference on Knowledge Discovery and Data Mining
+  (KDD)}, 2025.
+\newblock URL \url{https://arxiv.org/abs/2502.18807}.
+
+\bibitem[{TC-SOH authors}(2026)]{tcsoh}
+{TC-SOH authors}.
+\newblock {TC-SOH}: battery state-of-health estimation on the {XJTU}, {TJU},
+  {HUST} and {MIT} datasets.
+\newblock arXiv preprint 2606.16434, 2026.
+\newblock URL \url{https://arxiv.org/abs/2606.16434}.
+\newblock Title and authors to be completed.
+
+\bibitem[Wang et~al.(2024)Wang, Zhai, Zhao, Di, and Chen]{wang2024pinn}
+F.~Wang, Z.~Zhai, Z.~Zhao, Y.~Di, and X.~Chen.
+\newblock Physics-informed neural network for lithium-ion battery degradation
+  stable modeling and prognosis.
+\newblock \emph{Nature Communications}, 15:\penalty0 4332, 2024.
+\newblock \doi{10.1038/s41467-024-48779-z}.
+
+\bibitem[Wang et~al.(2011)]{wang2011lfp}
+J.~Wang et~al.
+\newblock Cycle-life model for graphite-{LiFePO4} cells.
+\newblock \emph{Journal of Power Sources}, 196:\penalty0 3942--3948, 2011.
+
+\bibitem[Xiong et~al.(2024)Xiong, Wang, Jiang, Zhang, Xiang, and
+  Chen]{xiong2024multiseg}
+X.~Xiong, Y.~Wang, C.~Jiang, X.~Zhang, H.~Xiang, and Z.~Chen.
+\newblock End-to-end deep learning powered battery state of health estimation
+  considering multi-neighboring incomplete charging data.
+\newblock \emph{Energy}, 292:\penalty0 130495, 2024.
+\newblock \doi{10.1016/j.energy.2024.130495}.
+
+\bibitem[Xu et~al.(2021)Xu, Wang, Lund, and Zhang]{xu2021dica}
+Z.~Xu, J.~Wang, P.~D. Lund, and Y.~Zhang.
+\newblock Estimation and prediction of state of health of electric vehicle
+  batteries using discrete incremental capacity analysis based on real driving
+  data.
+\newblock \emph{Energy}, 225:\penalty0 120160, 2021.
+\newblock \doi{10.1016/j.energy.2021.120160}.
+
+\bibitem[Zhang et~al.(2024)]{zhang2024batteryml}
+H.~Zhang et~al.
+\newblock {BatteryML}: An open-source platform for machine learning on battery
+  degradation.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2310.14714}.
+
+\bibitem[Zhang et~al.(2025)Zhang, Gu, Zhu, Wang, Gong, and
+  Shang]{zhang2025fragment}
+Z.~Zhang, X.~Gu, Y.~Zhu, T.~Wang, Y.~Gong, and Y.~Shang.
+\newblock Data-driven available capacity estimation of lithium-ion batteries
+  based on fragmented charge capacity.
+\newblock \emph{Communications Engineering}, 4:\penalty0 32, 2025.
+\newblock \doi{10.1038/s44172-025-00372-y}.
+
+\bibitem[Zhu et~al.(2022)]{zhu2022tju}
+J.~Zhu et~al.
+\newblock Data-driven capacity estimation of commercial lithium-ion batteries
+  from voltage relaxation.
+\newblock \emph{Nature Communications}, 13:\penalty0 2261, 2022.
+
+\end{thebibliography}

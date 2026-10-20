@@ -1,0 +1,55 @@
+cuda False  2.11.0+cpu
+cpus: 4
+pcdvn/stitch_nasa.py data/nasa_rw results/stitch_nasa
+walk grids: [(2.25, np.float64(3.968), np.float64(4.188)), (0.75, np.float64(3.827), np.float64(3.927)), (1.5, np.float64(3.911), np.float64(4.091)), (3.0, np.float64(4.007), np.float64(4.187)), (3.75, np.float64(4.034), np.float64(4.189)), (4.5, np.float64(4.041), np.float64(4.186))] | topup grid: 3.915 4.19
+IR-corrected grids: walk 3.672 3.867 | topup 3.726 3.996
+
+=== walk: RMSE x100 per held-out cell (references per cell: 75, stitched-total coverage 1.00)
+method    thr      R  current  current+R   hist  stitch  stitch-ir  stitch-ir+R  stitch-lin
+cell                                                                                       
+RW10     3.86   3.18     3.71       2.90   4.27    6.02       4.76         3.00        6.96
+RW11     5.77   4.57     5.49       5.18   4.83    4.27       5.15         4.61        5.35
+RW12    12.41  16.75    11.46      16.50  10.95   11.17      11.54        16.05       13.38
+RW9      5.83   6.00     7.66       6.63   7.33    6.73       7.83         6.84        9.22
+mean: {'thr': 6.97, 'R': 7.63, 'current': 7.08, 'current+R': 7.8, 'hist': 6.85, 'stitch': 7.05, 'stitch-ir': 7.32, 'stitch-ir+R': 7.63, 'stitch-lin': 8.73}
+stitch vs current: better in 3/4 cells, ratio of means 1.00, Wilcoxon p=nan
+stitch vs hist: better in 2/4 cells, ratio of means 1.03, Wilcoxon p=nan
+stitch-ir vs current: better in 1/4 cells, ratio of means 1.03, Wilcoxon p=nan
+stitch-ir vs hist: better in 0/4 cells, ratio of means 1.07, Wilcoxon p=nan
+stitch-ir vs stitch: better in 1/4 cells, ratio of means 1.04, Wilcoxon p=nan
+stitch-ir+R vs current+R: better in 2/4 cells, ratio of means 0.98, Wilcoxon p=nan
+
+=== topup: RMSE x100 per held-out cell (references per cell: 24, stitched-total coverage 0.95)
+method    thr      R  current  current+R   hist  stitch  stitch-ir  stitch-ir+R  stitch-lin
+cell                                                                                       
+RW1      4.01   3.62     3.20       2.99   3.17    3.91       3.14         3.00        9.81
+RW13     5.63   7.21     4.73       5.83   4.87    4.27       3.73         3.81        7.89
+RW14     8.12   5.73     7.87       7.78   6.11    6.20       4.57         4.60       18.09
+RW15     2.24   1.99     4.02       3.32   2.80    2.12       2.54         2.47       20.74
+RW16     4.86   2.10     4.29       4.06   5.39    5.11       3.28         3.19       11.54
+RW17     1.61   6.60     4.87       5.72   2.69    4.53       3.33         3.48        9.47
+RW18     5.21   2.51     5.52       4.80   3.53    4.81       2.72         2.94       19.37
+RW19     6.31   4.53     3.10       3.28   2.86    5.03       5.29         5.19        9.10
+RW2      4.10   5.43     4.21       4.00   3.94    4.13       4.03         4.00        6.09
+RW20     3.76   2.12     3.55       3.19   2.66    2.07       1.86         1.77        9.29
+RW21     9.18   6.69     2.82       2.65   2.86    1.93       1.77         1.81        9.19
+RW22     7.83   7.73     4.45       4.39   4.86    2.45       2.05         2.24        9.32
+RW23     4.98   3.82     1.97       1.83   1.54    1.79       2.24         2.13        9.57
+RW24     6.86   5.59     3.98       3.76   3.39    2.48       2.16         2.17       13.12
+RW25     2.16   3.43     3.92       3.63   4.21    2.92       2.27         2.00       17.90
+RW26    12.70   9.44    11.35       9.92  11.40    6.86       7.65         7.12       14.31
+RW27     7.80   8.43     4.05       4.34   2.67    3.26       4.50         5.03       17.87
+RW28     2.56   5.91     2.94       3.75   3.51    1.80       2.26         2.22       19.24
+RW3      6.14   4.58     5.12       4.18   4.87    3.46       3.82         3.85        9.03
+RW4      7.48   5.57     5.73       5.92   5.97    3.92       2.65         2.73        6.78
+RW5      6.98   6.44     4.56       3.27   1.72    2.03       1.65         1.59        5.01
+RW6     17.01  15.95    16.41      16.02  15.66    5.25      11.58        11.78        6.45
+RW7      6.65   4.47     2.57       2.59   1.56    3.01       2.87         2.89        5.97
+RW8      6.65   4.53     3.37       3.20   3.25    3.24       2.80         3.06        5.67
+mean: {'thr': 6.28, 'R': 5.6, 'current': 4.94, 'current+R': 4.77, 'hist': 4.4, 'stitch': 3.61, 'stitch-ir': 3.53, 'stitch-ir+R': 3.54, 'stitch-lin': 11.28}
+stitch vs current: better in 20/24 cells, ratio of means 0.73, Wilcoxon p=0.0014
+stitch vs hist: better in 14/24 cells, ratio of means 0.82, Wilcoxon p=0.2
+stitch-ir vs current: better in 20/24 cells, ratio of means 0.71, Wilcoxon p=0.00021
+stitch-ir vs hist: better in 18/24 cells, ratio of means 0.80, Wilcoxon p=0.018
+stitch-ir vs stitch: better in 16/24 cells, ratio of means 0.98, Wilcoxon p=0.23
+stitch-ir+R vs current+R: better in 18/24 cells, ratio of means 0.74, Wilcoxon p=0.00057
