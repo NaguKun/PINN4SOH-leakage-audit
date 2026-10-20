@@ -1,0 +1,27 @@
+\documentclass[11pt]{letter}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\signature{[Corresponding author]\\{}[Department, University]\\{}[email]}
+\address{}
+\begin{document}
+\begin{letter}{The Editor\\Energy Reports}
+\opening{Dear Editor,}
+
+We submit the manuscript ``The charge is the label: a leakage audit of a physics-informed battery health benchmark, and stitching partial charges for field estimation'' for consideration as a research article in \emph{Energy Reports}.
+
+Physics-informed neural networks for lithium-ion battery state-of-health (SOH) estimation are increasingly evaluated on the open pipeline released with Wang et al.\ (Nature Communications, 2024), which several follow-up models reuse. Our manuscript makes three contributions that we believe are of direct interest to the battery-management and energy-data communities.
+
+\begin{enumerate}
+\item \textbf{An audit of a widely reused benchmark.} The pipeline normalizes every battery, including test batteries, with its own whole-life statistics. Over 2,120 training runs we show that this leaks the test battery's lifetime (a probe that sees only the normalized cycle index matches or beats the physics-informed model in 6 of 11 groups), removes information shared across batteries, and can reverse model rankings, and that the physics losses do not improve accuracy under either protocol.
+\item \textbf{The label proxy across 13 public datasets.} From the raw data of 13 datasets (852 cells) we show that the charge accumulated over the voltage grid tracks SOH within every cell, so that models fed full charging curves largely measure the label; with realistic partial charges, neither deep architectures nor curve-completion pretraining on about 800 external cells beat gradient boosting, and the pretraining gain equals that of a randomly initialized network.
+\item \textbf{A simple, deployable estimator.} We propose stitching the charge increments of past partial charges, voltage bin by voltage bin, into a memory of the full charging curve. In five simulated field scenarios on 16 groups this lowers the SOH error by 41--61\% and beats history controls that see the same data; on real partial charges of 24 cells it lowers the error by 27--29\%, and an ohmic-drop correction makes the gain over a history average significant. We also report where the method does not yet work (charges at randomly varying current).
+\end{enumerate}
+
+All results are evaluated leak-free at the battery level with paired statistical tests, and all code, extraction scripts and table-generating scripts will be released with the article. The work has not been published and is not under consideration elsewhere. All authors have approved the manuscript and declare no competing interests.
+
+Suggested reviewers: [to be completed by the authors].
+
+\closing{Yours sincerely,}
+\end{letter}
+\end{document}
