@@ -62,7 +62,7 @@ EOM
     python3 -c "import sys; t=open('kaggle/kernel_template_pcdvn.py').read(); open(sys.argv[1],'w').write(t.replace('__RUNS__', sys.argv[2]))" $d/run.py "$3"
     cat > $d/kernel-metadata.json <<EOM
 {"id": "$USER_NAME/$2", "title": "$2", "code_file": "run.py", "language": "python", "kernel_type": "script",
- "is_private": true, "enable_gpu": false, "enable_internet": false,
+ "is_private": true, "enable_gpu": false, "enable_internet": ${INTERNET:-false},
  "dataset_sources": ["$USER_NAME/pinn4soh-code"], "competition_sources": [], "kernel_sources": [${KERNEL_SOURCES}]}
 EOM
     $KAGGLE kernels push -p $d ;;

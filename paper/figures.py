@@ -172,3 +172,60 @@ def fig_stitch():
 if __name__ == '__main__' and os.path.isdir(STITCH):
     fig_stitch()
     print('stitch figure written')
+
+
+def fig_stitch_theory():
+    '''(a) mean bias of the stitched charge against fade rate x charge-weighted memory age, per group and scenario;
+    (b) stitched / history-average error ratio against mean memory age.'''
+    import glob
+    th = pd.read_csv('results/stitch_theory/theory.csv')
+    if 'error' in th:
+        th = th[th.error.isna()]
+    th['group'] = th.group.str.replace(':', '-')
+    g = th.groupby(['group', 'scenario']).agg(age=('age_sim', 'mean'), bias=('bias', 'mean'),
+                                             pred=('bias_pred', 'mean')).reset_index()
+    df = pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(STITCH, '*.csv'))])
+    full = df[(df.subset == 'all') & (df.n_labeled == df.groupby('group').n_labeled.transform('max'))]
+    t = full.groupby(['group', 'scenario', 'method']).RMSE.mean().unstack().reset_index()
+    t['group'] = t.group.str.replace(':', '-')
+    t['ratio_h'] = t['stitch'] / t['hist']
+    m = g.merge(t[['group', 'scenario', 'ratio_h']], on=['group', 'scenario'])
+    colors = {'random': BLUE, 'narrow': ORANGE, 'topup': AQUA, 'sparse': '#8a5cd0', 'noisy': MUTED}
+    marks = {'random': 'o', 'narrow': 's', 'topup': '^', 'sparse': 'D', 'noisy': 'v'}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.2, 3.0))
+    for sc, s in m.groupby('scenario'):
+        a1.scatter(100 * s.pred, 100 * s.bias, s=22, color=colors[sc], marker=marks[sc], label=sc, zorder=3,
+                   edgecolors='white', linewidths=0.6)
+        a2.scatter(s.age, s.ratio_h, s=22, color=colors[sc], marker=marks[sc], zorder=3, edgecolors='white',
+                   linewidths=0.6)
+    xs = np.linspace(0, 7, 10)
+    a1.plot(xs, 0.5 * xs, color=MUTED, lw=0.8, ls='--')
+    a1.text(6.0, 2.45, 'slope 0.5', fontsize=7, color=MUTED, ha='left')
+    a1.set_xlim(-0.2, 7)
+    a1.set_ylim(-0.8, 3.6)
+    off = m[100 * m.pred > 7]
+    for _, r in off.iterrows():
+        a1.annotate(f'off scale: ({100 * r.pred:.0f}, {100 * r.bias:.1f})', xy=(6.95, min(100 * r.bias, 3.5)),
+                    xytext=(2.6, 3.25), fontsize=7, color=MUTED, arrowprops=dict(arrowstyle='->', color=MUTED, lw=0.6))
+    a1.set_xlabel('fade rate x memory age (% of nominal)')
+    a1.set_ylabel('bias of stitched charge (% of nominal)')
+    a1.set_title('(a) staleness bias', fontsize=8, loc='left')
+    a1.legend(fontsize=7, loc='upper left')
+    a2.axhline(1, color=MUTED, lw=0.8, ls='--')
+    a2.set_xscale('log')
+    a2.set_xlabel('mean memory age (cycles, log)')
+    a2.set_ylabel('RMSE ratio, stitched / history average')
+    a2.set_title('(b) gain over history vs memory age', fontsize=8, loc='left')
+    a2.set_xticks([5, 10, 20, 40])
+    a2.xaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter('%g'))
+    a2.xaxis.set_minor_formatter(NullFormatter())
+    for ax in (a1, a2):
+        style(ax, 'both')
+    fig.tight_layout()
+    fig.savefig(f'{OUT}/stitch_theory.pdf', bbox_inches='tight')
+    fig.savefig(f'{OUT}/stitch_theory.png', dpi=160, bbox_inches='tight')
+
+
+if __name__ == '__main__' and os.path.exists('results/stitch_theory/theory.csv'):
+    fig_stitch_theory()
+    print('stitch theory figure written')

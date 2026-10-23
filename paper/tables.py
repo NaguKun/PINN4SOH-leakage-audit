@@ -658,18 +658,19 @@ if __name__ == '__main__':
 
 
 def table_stitch_nasa():
-    '''Real partial charges (NASA randomized usage, leave-one-cell-out): mean RMSE (x1e-3) over held-out cells and
-    ratios of the IR-corrected stitched estimator to its controls (cells where it is better; Wilcoxon over cells).'''
+    '''Real partial charges (NASA randomized usage, leave-one-cell-out; one Kaggle run with all estimators): mean RMSE
+    (x1e-3) over held-out cells and ratios of the rest-anchored stitched estimator to its controls.'''
     from scipy.stats import wilcoxon
+    root = 'results/stitch_nasa_ocv' if os.path.isdir('results/stitch_nasa_ocv') else 'results/stitch_nasa'
     lines = []
     names = {'topup': 'Charge to full, 2 A (24 cells)', 'walk': 'Random walk, 0.75--4.5 A (4 cells)'}
     for g in ('topup', 'walk'):
-        f = f'results/stitch_nasa/{g}.csv'
+        f = os.path.join(root, f'{g}.csv')
         if not os.path.exists(f):
             continue
         t = pd.read_csv(f).pivot_table(index='cell', columns='method', values='RMSE')
-        cells = [names[g]] + [f'{1000 * t[m].mean():.1f}' for m in ('thr', 'current', 'hist', 'stitch', 'stitch-ir')]
-        for a, ref in (('stitch-ir', 'current'), ('stitch-ir', 'hist'), ('stitch-ir+R', 'current+R')):
+        cells = [names[g]] + [f'{1000 * t[m].mean():.1f}' for m in ('thr', 'current', 'hist', 'stitch-ir', 'ocv')]
+        for a, ref in (('ocv', 'current'), ('ocv', 'hist'), ('ocv+R', 'current+R')):
             p = wilcoxon(t[a], t[ref]).pvalue if len(t) > 5 else float('nan')
             cells.append(f"{t[a].mean() / t[ref].mean():.2f}{stars(p) if p == p else ''} "
                          f"({int((t[a] < t[ref]).sum())}/{len(t)})")
@@ -677,6 +678,34 @@ def table_stitch_nasa():
     write('stitch_nasa.tex', '\n'.join(lines) + '\n')
 
 
+def table_stitch_theory():
+    '''Per scenario (medians over the 16 groups): memory age, fade rate, bias of the stitched charge and its
+    prediction fade x age, and the stitched / history-average error ratio.'''
+    import glob
+    th = pd.read_csv('results/stitch_theory/theory.csv')
+    if 'error' in th:
+        th = th[th.error.isna()]
+    th['group'] = th.group.str.replace(':', '-')
+    g = th.groupby(['group', 'scenario']).agg(age=('age_sim', 'mean'), fade=('fade_per_cycle', 'mean'),
+                                             bias=('bias', 'mean'), pred=('bias_pred', 'mean')).reset_index()
+    df = pd.concat([pd.read_csv(f) for f in stitch_files('*.csv')])
+    full = df[(df.subset == 'all') & (df.n_labeled == df.groupby('group').n_labeled.transform('max'))]
+    t = full.groupby(['group', 'scenario', 'method']).RMSE.mean().unstack().reset_index()
+    t['group'] = t.group.str.replace(':', '-')
+    t['ratio_h'] = t['stitch'] / t['hist']
+    m = g.merge(t[['group', 'scenario', 'ratio_h']], on=['group', 'scenario'])
+    lines = []
+    for sc, label in SCEN:
+        s = m[m.scenario == sc]
+        if s.empty:
+            continue
+        lines.append(f'{label} & {s.age.median():.1f} & {1e4 * s.fade.median():.1f} & {100 * s.bias.median():.2f} & '
+                     f'{100 * s.pred.median():.2f} & {s.ratio_h.median():.2f} \\\\')
+    write('stitch_theory.tex', '\n'.join(lines) + '\n')
+
+
 if __name__ == '__main__' and os.path.isdir('results/stitch_nasa'):
     table_stitch_nasa()
+    if os.path.exists('results/stitch_theory/theory.csv'):
+        table_stitch_theory()
     print('NASA stitching table written')

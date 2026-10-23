@@ -396,3 +396,16 @@ Kết quả: `select` tốt hơn nguồn đơn lẻ tốt hơn có ý nghĩa ch�
   - The gain is not just R.
   - walk: no gain with or without the correction (ratios 1.00–1.07).
   - Kaggle sklearn gives slightly different baselines than local (thr 62.8 vs 64.2); the manuscript uses the Kaggle run.
+
+## 17. Rest-anchored stitching and a staleness model (2026-10-23)
+- **Rest-anchored stitching** (`pcdvn/stitch_nasa_ocv.py`; extraction adds rest pairs in `rawcurves/extract_nasa_rw.py`; Kaggle kernel pinn4soh-stitch-ocv downloads the data itself via `rawcurves/fetch_nasa_rw.py`; results in `results/stitch_nasa_ocv`).
+  - Method: every random-walk step lies between two rests (~1 s long). The pair (V_rest_before, V_rest_after, dq) is an increment of the charge curve between two current-free voltages. NNLS with a smoothness penalty over the last 1,000 pairs (causal) gives a density per voltage bin.
+  - walk (4 cells, varying current): RA 4.81 vs current 7.08, hist 6.85, stitch-IR 7.32 (×1e-2). Ratios 0.68 / 0.70, 4/4 cells; ocv-lin 4.60.
+  - topup (24 cells): RA 3.39 vs current 4.94 (0.69, 22/24, p=8e-7); vs hist 0.77 (19/24, p=0.002); vs stitch-IR 0.96 (n.s.); RA+R vs current+R 0.72 (22/24).
+  - Caveat: rests last ~1 s, so the anchors are current-free but not equilibrium voltages.
+- **Staleness model** (`pcdvn/stitch_theory.py`, `results/stitch_theory/theory.csv`; 16 groups × 5 scenarios × 3 seeds, test batteries re-simulated with the same seeds).
+  - Bias of the stitched charge tracks fade × charge-weighted memory age: Pearson r=0.80 over 80 cells; slope ≈0.5, because a bin's age is that of its oldest increment.
+  - The bias is <1% of nominal except in one sparse group.
+  - The gain over the history average grows with memory age (Spearman ρ=−0.48, p=7e-6).
+  - The analytic coupon-collector age gets the ordering right but is 2–4× too small (edge effects, oldest-increment definition), so it is not claimed.
+- Manuscripts updated: "Why and when stitching works" (fig:stitchtheory, tab:stitchtheory), rest-anchored paragraph, tab:stitchnasa with RA columns; abstract, highlights, intro, conclusion and limitations updated in all versions.
