@@ -409,3 +409,12 @@ Kết quả: `select` tốt hơn nguồn đơn lẻ tốt hơn có ý nghĩa ch�
   - The gain over the history average grows with memory age (Spearman ρ=−0.48, p=7e-6).
   - The analytic coupon-collector age gets the ordering right but is 2–4× too small (edge effects, oldest-increment definition), so it is not claimed.
 - Manuscripts updated: "Why and when stitching works" (fig:stitchtheory, tab:stitchtheory), rest-anchored paragraph, tab:stitchnasa with RA columns; abstract, highlights, intro, conclusion and limitations updated in all versions.
+- Corrections after the verification pass (2026-10-23):
+  - Bias < 1% in 76/80 cells; the 4 exceptions are sparse groups, up to 3.6%.
+  - Pearson r=0.80 is driven by MIT sparse (0.51 without it); Spearman is 0.62.
+  - f×A is an upper bound that overestimates the bias ~3× (OLS slope 0.2), except in topup.
+  - ρ=−0.48 holds only across scenarios, not within any scenario.
+  - RA is not significantly better than IR on topup (p=0.62); ocv-lin does as well on walk (46.0).
+  - Rests are mostly <1 s (median 0.2–0.8 s).
+  - Headline gains are now stated relative to the last charge and to the history average.
+  - Figure guide line changed to bias = f×A.

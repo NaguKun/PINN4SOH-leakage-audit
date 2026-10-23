@@ -199,14 +199,14 @@ def fig_stitch_theory():
         a2.scatter(s.age, s.ratio_h, s=22, color=colors[sc], marker=marks[sc], zorder=3, edgecolors='white',
                    linewidths=0.6)
     xs = np.linspace(0, 7, 10)
-    a1.plot(xs, 0.5 * xs, color=MUTED, lw=0.8, ls='--')
-    a1.text(6.0, 2.45, 'slope 0.5', fontsize=7, color=MUTED, ha='left')
+    a1.plot(xs, xs, color=MUTED, lw=0.8, ls='--')
+    a1.text(3.1, 3.35, 'bias = fade x age', fontsize=7, color=MUTED, ha='left')
     a1.set_xlim(-0.2, 7)
     a1.set_ylim(-0.8, 3.6)
     off = m[100 * m.pred > 7]
     for _, r in off.iterrows():
         a1.annotate(f'off scale: ({100 * r.pred:.0f}, {100 * r.bias:.1f})', xy=(6.95, min(100 * r.bias, 3.5)),
-                    xytext=(2.6, 3.25), fontsize=7, color=MUTED, arrowprops=dict(arrowstyle='->', color=MUTED, lw=0.6))
+                    xytext=(4.2, 2.2), fontsize=7, color=MUTED, arrowprops=dict(arrowstyle='->', color=MUTED, lw=0.6))
     a1.set_xlabel('fade rate x memory age (% of nominal)')
     a1.set_ylabel('bias of stitched charge (% of nominal)')
     a1.set_title('(a) staleness bias', fontsize=8, loc='left')

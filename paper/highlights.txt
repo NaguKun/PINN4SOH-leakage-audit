@@ -4,4 +4,4 @@ Highlights
 • Physics losses do not improve accuracy under either normalization protocol
 • Charge accumulated over the voltage grid tracks SOH in 13 public datasets
 • Curve-completion pretraining on 800 cells does not beat random-network features
-• Stitched partial charges cut SOH error 41–61% in simulation and ~30% on real data
+• Stitched partial charges cut SOH error 41–61% in simulation, 23–32% on real data
