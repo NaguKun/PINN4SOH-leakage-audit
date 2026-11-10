@@ -1,0 +1,497 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers]{natbib}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\makeatletter
+\newcommand{\rows}[1]{\@@input #1 }
+\makeatother
+\newcommand{\pending}[1]{\textcolor{red}{[pending: #1]}}
+\newcommand{\vtworows}[3]{\IfFileExists{tables/#1}{\def\vtwonext{\rows{tables/#1}}}{\def\vtwonext{\multicolumn{#2}{c}{\pending{#3}}\\}}}
+\title{Supplementary material for\\``The charge is the label: stitching partial charges for leak-free battery health estimation''}
+\date{}
+\begin{document}
+\maketitle
+% Version 2. Sections S1--S6 hold the audit details moved out of the main text; S7--S11 the label-proxy, pretraining and stitching details.
+\section*{S1. Normalization variants}
+The main text compares P0 (whole-life per-battery scaling of cycle index and features), P1 (cycle index scaled by a training constant) and P2 (cycle index as in P1, features scaled with training-set statistics). Two causal battery-relative variants separate the two roles of per-battery scaling. \textbf{P3}: cycle index as in P1; each feature is replaced by its change from the battery's own baseline, $2(z_k - b_k)/(z^{\mathrm{tr}}_{\max} - z^{\mathrm{tr}}_{\min})$, where $b_k$ is the mean of the battery's first $\min(k, 10)$ cycles and the scale comes from the training batteries; cycle $k$ uses no later cycle. \textbf{P4}: the P2 features (absolute level) concatenated with the P3 features (change relative to the battery's start), 32 features in total.
+
+\paragraph{Separating the leak from the relative view.} If the HUST advantage of P0 came from expressing features relative to each battery rather than from the leaked lifetime, the causal relative features of P3 and P4 should recover it. They do not (Table~\ref{tab:relative}): on HUST the PINN reaches 18.60 under P3 and 17.92 under P4, against 9.82 under P0 and 19.82 under P2. The same holds for TJU-2 (13.91 and 12.25 against 8.28 under P0) and XJTU-2C (15.95 and 13.57 against 8.87). Where P0 is better than every leak-free protocol, the advantage is therefore the leak. The dual view of P4 is at most a modest improvement over P2: after Holm correction it is significantly better in 2 groups (XJTU-satellite, TJU-1), worse in 1 (XJTU-2C) and indistinguishable in 8. The gradient-boosting probe shows the same pattern.
+
+
+
+\begin{table}[t]
+\centering
+\caption{Test RMSE ($\times 10^{-3}$, mean $\pm$ std over 10 runs) of the original PINN with causal relative features (P3) and dual-view features (P4). $^{*}p<0.05$, $^{**}p<0.01$ versus P2 (Mann--Whitney, Holm-corrected over groups).}
+\label{tab:relative}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Group & P0 (original) & P2 & P3 & P4 & P4 / P2 \\
+\midrule
+\rows{tables/relative.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\paragraph{Separating the two effects with a full $2\times2$ design.} P0, P1 and P2 cover three of the four combinations of cycle scaling (per battery or global) and feature scaling (per battery or training set). The fourth, P5, keeps the per-battery cycle index of P0 but scales the features with training statistics (Table~\ref{tab:factorial}). Changing only the feature scaling while keeping the leaked cycle index (P5/P0) improves accuracy significantly in 6 groups---MIT 0.39, TJU-0 0.58, TJU-1 0.63, XJTU-3C 0.73, HUST 0.77, XJTU-RW 0.78---and degrades it in 2 (XJTU-2C 1.23, XJTU-R3 1.51). Changing only the cycle scaling while keeping training-set features (P2/P5) costs most where the leak matters: HUST 2.62 and TJU-2 1.54. The two factors therefore act separately: per-battery feature scaling mostly destroys useful information, even on HUST, where the best of the four protocols is the one that keeps the cycle leak and drops per-battery feature scaling, and per-battery cycle scaling is the leak.
+
+\begin{table}[t]
+\centering
+\caption{$2\times2$ normalization design for the original PINN (ratios of mean test RMSE, 10 runs, sample-level validation as in the original). Cycle effect: global instead of per-battery cycle scaling, with per-battery (P1/P0) or training-set (P2/P5) features. Feature effect: training-set instead of per-battery feature scaling, with per-battery (P5/P0) or global (P2/P1) cycle scaling. $^{*}p<0.05$, $^{**}p<0.01$ for P5 vs P0 (Mann--Whitney, Holm-corrected over groups).}
+\label{tab:factorial}
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Cycle effect} & \multicolumn{2}{c}{Feature effect} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Group & P1 / P0 & P2 / P5 & P5 / P0 & P2 / P1 \\
+\midrule
+\rows{tables/factorial.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\columnwidth]{figs/protocol_ratio.pdf}
+\caption{Test RMSE of the original PINN under P1 and P2 relative to the original protocol P0 (mean of 10 runs, log scale; the same numbers as Table~2 of the main text). Values below one mean the corrected protocol is more accurate.}
+\label{fig:protocol}
+\end{figure}
+
+\section*{S2. Model ranking under the two protocols}
+
+
+Benchmarks exist to rank methods, so we test whether the protocol affects a model comparison. We compare the original PINN with a gray-box variant in which $F$ is replaced by an explicit degradation law (Section~S3). Table~\ref{tab:ranking} and Figure~\ref{fig:ranking} give the RMSE ratio between the two.
+
+On XJTU-R3 the comparison reverses: the gray-box model is 11\% worse under P0 and 22\% better under P2, both significant after Holm correction. On TJU-2 it is significantly better under P0 (13\%) and indistinguishable under P2. The other groups do not change significance in a way that alters the conclusion; for example the large swing on XJTU-RW (1.25 to 0.66) is driven by two unstable runs of the original PINN and is not significant after correction. The evidence for this claim is therefore limited to one reversal and one disappearing advantage, each on two test batteries, and it should be read as showing that the protocol \emph{can} change a ranking, not that it usually does. The preprocessed labels of XJTU-R3 and TJU-2 do not match the raw discharge capacities (main text, Section~5), which weakens the reversal further. We also note that the gray-box design (its exponent presets and its residual weight) was settled in pilot experiments that used test-set errors under a globally scaled cycle index, which may favour it under P1 and P2.
+
+\begin{table}[t]
+\centering
+\caption{Gray-box / original PINN test RMSE ratio (mean of 10 runs each). Below one: gray-box better. $^{*}p<0.05$, $^{**}p<0.01$ (Mann--Whitney between the two models, Holm-corrected over groups).}
+\label{tab:ranking}
+\small
+\begin{tabular}{lccc}
+\toprule
+Group & P0 & P1 & P2 \\
+\midrule
+\rows{tables/ranking.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/ranking_flip.pdf}
+\caption{Gray-box / original PINN RMSE ratio under P0 and P2 (log scale). Segments connect the two protocols for each group.}
+\label{fig:ranking}
+\end{figure}
+
+
+\section*{S3. Physics losses: ablation, tuning, gray-box dynamics and identifiability}
+\paragraph{Ablation.} We train the original PINN with $\alpha = \beta = 0$, which removes the PDE and monotonicity losses and leaves the same network fitted to the data loss (Table~\ref{tab:ablation}, Figure~\ref{fig:ablation}). After Holm correction the PINN is significantly better in none of the 22 comparisons (11 groups, two protocols) and significantly worse in 2 (XJTU-R2.5 and XJTU-R3 under P2, by 14\% and 43\%); without correction it is worse in 4 groups under each protocol. Absence of a significant improvement over ten seeds is not proof of equivalence; the battery-level analysis of the main text gives confidence intervals (ratio 1.01 [0.99, 1.04] under P0 and 1.01 [0.96, 1.05] under P2 over 82 test batteries; HUST under P0, 1.06, and MIT under P2, 1.08, have intervals above one, neither significant after correction). In a reply on the code repository, the first author attributed the PINN's advantage to a lower variance across runs~\citep{issue3}; the standard deviations in Table~\ref{tab:ablation} do not support this either: the PINN has the lower standard deviation in 6 of 11 groups under each protocol.
+
+\begin{table}[t]
+\centering
+\caption{Original PINN versus the same network trained without physics losses ($\alpha=\beta=0$). Test RMSE ($\times 10^{-3}$, mean $\pm$ std over 10 runs) and PINN / no-physics ratio; $^{*}p<0.05$, $^{**}p<0.01$ (Mann--Whitney, Holm-corrected over groups).}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{P0 (original)} & \multicolumn{3}{c}{P2 (training-set statistics)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Group & PINN & no physics & ratio & PINN & no physics & ratio \\
+\midrule
+\rows{tables/ablation.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Tuning the physics weights.} Because the shared setting $\alpha = 0.7$, $\beta = 0.2$ might be poor for some datasets, we also selected $(\alpha, \beta)$ from $\{(0,0), (0.1, 0.05), (0.7, 0.2), (2, 1)\}$ by validation error for each group and protocol (5 seeds per setting). No setting is preferred consistently: under P2 the validation error selects no physics in 6 of 11 groups. Relative to no physics, the selected setting has a geometric-mean test RMSE ratio of 1.03 under P0 and 1.00 under P2 when the unstable XJTU-RW group is excluded (ratios 0.89 and 0.53 there).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/physics_ablation.pdf}
+\caption{Original PINN / no-physics test RMSE ratio under P0 and P2 (mean of 10 runs, log scale). Values above one mean the physics losses increase the error.}
+\label{fig:ablation}
+\end{figure}
+
+\paragraph{Gray-box dynamics.} The gray-box variant replaces the network $F$ by a capacity-fade law with a small residual network $r$,
+\begin{equation}
+u_t = -\tfrac12\left(k_1 z\, s^{z-1} + k_2 p\, s^{p-1}\right) + \epsilon\, r(x, t, u), \qquad s = \tfrac{t+1}{2},
+\end{equation}
+the time derivative of $\mathrm{SOH}(s) = \mathrm{SOH}_0 - k_1 s^z - k_2 s^p$: a solid--electrolyte-interphase term with $z \approx 0.5$~\citep{schmalstieg2014,wang2011lfp} and an accelerated-fade (knee) term with exponent $p$. The rates $k_1, k_2 \ge 0$ are predicted from the charging features, $z$ and $p$ are global parameters constrained to an interval by a sigmoid, and $\lVert r \rVert^2$ is penalized. Fitting this law directly to each battery's capacity curve selects the two-term form by AIC for most batteries (74 of 77 in HUST, 117 of 125 in MIT); in HUST the fitted exponents are well determined ($z \approx 0.48$, $p \approx 3.0$ in median).
+
+\paragraph{Identifiability.} Inside the PINN, however, the knee exponent does not matter for the prediction. Under P2 we initialized $p$ at 2, 3.5 (3 for HUST) and 5, ten runs each (Table~\ref{tab:identifiability}, Figure~\ref{fig:identifiability}). The test error differs significantly between initializations in only one of the seven groups (XJTU-satellite; Kruskal--Wallis $p = 0.002$; all others $p > 0.05$), although the law with $p=2$ and with $p=5$ describes very different curve shapes. On all six XJTU batches the mean learned $p$ equals its initial value to within 0.04; this stasis may partly reflect the optimization budget (a single sigmoid-parameterized scalar updated with a constant learning rate of $10^{-3}$ and few iterations per epoch on these small datasets), so the flat error is the stronger evidence. On HUST $p$ moves by up to 2.3 on average but ends at a value that depends on the initialization (1.82, 2.26 and 2.71). On TJU and MIT (default initialization only) the learned exponents stay within 0.07 of their initial values. The data loss alone determines the prediction, and the physics-informed part can take a wide range of parameter values without affecting it.
+
+This agrees with an observation made on the code repository: the original $F$ receives $u_t$ as an input, so it can approximate the identity on that input and drive the PDE residual to zero without constraining $u$~\citep{issue2}. A user also reported that setting $\alpha = \beta = 0$ did not hurt accuracy on one XJTU batch~\citep{issue3}. Our gray-box $F$ does not receive $u_t$, yet its parameters are equally unconstrained, which suggests that the weak coupling comes from the loss design rather than from that input alone.
+
+\begin{table}[t]
+\centering
+\caption{Learned knee exponent $p$ (mean $\pm$ std over 10 runs) for each initial value, gray-box PINN under P2; test RMSE ($\times 10^{-3}$) in parentheses.}
+\label{tab:identifiability}
+\small
+\begin{tabular}{lccc}
+\toprule
+Group & \multicolumn{3}{c}{initial $\to$ learned $p$ (RMSE)} \\
+\midrule
+\rows{tables/identifiability.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/p_identifiability.pdf}
+\caption{Learned versus initial knee exponent $p$, gray-box PINN under P2, 10 runs per initial value (horizontal jitter added).}
+\label{fig:identifiability}
+\end{figure}
+
+
+
+\section*{S4. The outlier filter}
+The original code removes, per battery, rows outside $3\sigma$ of that battery's whole-life statistics of every column, including the SOH label; it is kept in P0--P5. Training P2 without this filter and evaluating on all test rows increases the error in 10 of 11 groups (by more than 5\% in 7), significantly on MIT (by 42\%) and TJU-1 (15\%). Because the filter decides which test cycles are scored using each test battery's whole-life feature and label statistics, part of the accuracy reported with the original pipeline comes from discarding hard test cycles. The leak-free harness (Section~S5) does not use it.
+
+\section*{S5. Leak-free re-benchmark}
+
+The previous sections show what the original protocol hides. To give practitioners a reference point, we re-benchmark simple and temporal models in a stricter leak-free harness. The harness splits training, validation and test data by battery (every fifth training battery, in sorted order, is used for early stopping), clips features to the 0.1--99.9 percentiles of the training batteries and standardizes them with training statistics, divides the cycle index by the largest training cycle index, and drops the per-battery $3\sigma$ filter, so that no statistic of a validation or test battery enters preprocessing. The task is unchanged---estimate the SOH at cycle $t$---but a model may use the battery's history $x_{1:t}$. Each neural model is trained with 5 seeds; we compare models battery by battery (82 test batteries; battery RMSE averaged over seeds) with Wilcoxon signed-rank tests, and also report the error over the first 20\% of each battery's life.
+
+We test, besides gradient boosting and a current-cycle MLP, three ways of using the history: a GRU over the last 30 standardized feature vectors (absolute history); a GRU over the change of each feature from the mean of the battery's first $\min(t,10)$ cycles together with cycle-to-cycle differences (relative history); and the combination of a current-cycle encoder with the relative-history encoder, either concatenated, averaged with fixed weights, or mixed by a learned per-dimension gate $\alpha(z^{a}, z^{r}, t)$. The gated variant is the hypothesis that a model should learn how much to trust the absolute state versus the degradation trajectory as more history accumulates.
+
+Tables~\ref{tab:rebench}--\ref{tab:rebench_datasets} summarize the results; $p$-values are Holm-corrected within each column. Pooled over the 82 test batteries, using the history helps: the absolute-history GRU lowers the median battery RMSE by 19\% relative to the current-cycle MLP and the dual-view models by 9--13\% ($p<0.05$). The gain is, however, concentrated in two datasets (Table~\ref{tab:rebench_datasets}): the absolute-history GRU improves on the MLP by 35\% on MIT and 19\% on TJU, not on HUST (ratio 1.03) or XJTU (0.85, not significant), and it is better than the MLP in only 7 of the 11 groups. Because batteries of the same group share one trained model and HUST, MIT and TJU contribute 69 of the 82 test batteries, the pooled figures mainly describe those datasets.
+
+The dual-view design adds nothing beyond using the history. The gated fusion is indistinguishable from fixed fusion in every dataset (ratios 0.98--1.02) and pooled (1.00, $p=0.62$), and no dual-view model differs significantly from the absolute-history GRU. The gate does learn a consistent pattern---the weight of the absolute branch decreases from about 0.5 early in life to 0.35--0.48 near the end in all 11 groups---but this reallocation does not translate into lower error.
+
+Gradient boosting with default settings is as accurate as the MLP over the whole life. In the first 20\% of life it beats every neural model pooled over batteries, but this advantage comes mostly from XJTU (ratio 0.56 against the MLP); on MIT the absolute-history GRU is better than gradient boosting even early in life (0.64), whereas on HUST it is worse (1.56). With the leak removed, the cycle index alone is 2.6 times less accurate than the MLP; the harness is leak-free by construction, and this number only shows that the cycle index is no longer a shortcut.
+
+The leak-free picture is therefore dataset-dependent: temporal context helps substantially on MIT and TJU, a tree ensemble is a strong baseline early in life on XJTU, and neither physics losses (the main text) nor a learned reliability gate improved on these.
+
+\begin{table}[t]
+\centering
+\caption{Leak-free re-benchmark: pooled test RMSE ($\times 10^{-3}$, mean over 5 seeds) per group. GB: gradient boosting on the current cycle; MLP: current cycle; GRU abs./rel.: absolute / relative history; dual: current-cycle and relative-history encoders, concatenated, fixed-fusion or gated. Bold: best model per group (excluding the cycle-only probe).}
+\label{tab:rebench}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+Group & Cycle only & GB & MLP & GRU abs. & GRU rel. & Dual concat & Dual fixed & Dual gated \\
+\midrule
+\rows{tables/rebenchmark.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Battery-level comparison in the leak-free harness: median over the 82 test batteries of the ratio of battery RMSE to that of the reference model, over the whole life and over the first 20\% of life. Below one: better than the reference. $^{*}p<0.05$, $^{**}p<0.01$ (Wilcoxon signed-rank, paired by battery, Holm-corrected within each column).}
+\label{tab:rebench_tests}
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Whole life} & \multicolumn{2}{c}{First 20\% of life} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Model & vs MLP & vs GB & vs MLP & vs GB \\
+\midrule
+\rows{tables/rebenchmark_tests.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Leak-free re-benchmark per dataset: median ratio of battery RMSE between the two models (below one: first model better). $^{*}p<0.05$, $^{**}p<0.01$ (Wilcoxon signed-rank, paired by battery, Holm-corrected over the four datasets of each row). Test batteries: XJTU 13, TJU 26, HUST 20, MIT 23.}
+\label{tab:rebench_datasets}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Comparison & XJTU & TJU & HUST & MIT \\
+\midrule
+\rows{tables/rebenchmark_datasets.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section*{S6. Calibrated uncertainty and pooled training}
+
+Ensembles of independently trained networks are a simple baseline for predictive uncertainty~\citep{lakshminarayanan2017ensembles}, but neither ensemble spread nor quantile regression guarantees coverage on batteries the model has not seen. Conformal prediction~\citep{vovk2005algorithmic,angelopoulos2023conformal} calibrates any point predictor on held-out data to a finite-sample marginal coverage guarantee under exchangeability; we use its split form for regression~\citep{lei2018distribution} and conformalized quantile regression~\citep{romano2019conformalized}. Exchangeability is plausible across batteries but not across the cycles of one battery, so we calibrate on held-out validation batteries and report coverage per battery. These intervals cover the leak-free harness models, not the stitched estimator.
+
+A leak-free estimate is only useful in a battery management system if its uncertainty is honest on batteries the model has not seen. We re-ran the harness models with 5 seeds, saving predictions on the validation batteries, which are used only for early stopping, and built 90\% intervals in four ways: the Gaussian interval implied by the spread of the 5-seed ensemble; 5--95\% quantile regression with gradient boosting; split conformal prediction, which widens the point prediction by the conformal quantile of absolute errors on the validation batteries (for quantile regression, conformalized quantile regression); and split conformal with the calibration quantile computed from the validation batteries of all groups of a dataset. The last variant addresses the fact that an XJTU batch has a single validation battery and a TJU batch two or three. We report coverage per test battery (mean over the 82 test batteries, with a bootstrap interval over batteries), coverage in the first 20\% of life, mean interval width and the number of batteries of which less than half of the cycles are covered (Table~\ref{tab:uq}).
+
+Uncalibrated intervals are badly overconfident on new batteries. The ensemble spread covers 46--48\% of cycles instead of 90\%, and for 41--46 of the 82 test batteries it covers less than half of the cycles; the quantile regression band covers 60\%. Calibrating on held-out batteries restores the nominal level on average: split conformal reaches 0.87--0.90 and conformalized quantile regression 0.91, with intervals of $\pm$1.5--1.8\% SOH. Pooling the calibration over the groups of a dataset moves coverage closest to nominal (0.89--0.91) and leaves at most one battery with less than half of its cycles covered; on XJTU it raises the cycle-weighted coverage from 0.81 to 0.93 for the MLP and from 0.89 to 0.98 for the history GRU, at the cost of 25--28\% wider intervals. HUST and MIT consist of a single group each, so for their 43 test batteries pooled calibration coincides with ordinary split conformal; the gain from pooling comes from XJTU and TJU. These guarantees are marginal: cycles of one battery are strongly dependent, and the per-battery coverage still ranges from below 0.5 to 1. For the neural models the validation batteries also serve for early stopping, which makes them slightly optimistic as a calibration set and may explain why their split-conformal coverage falls a little short of nominal (0.87--0.90); gradient boosting never sees the validation batteries during fitting, and its conformalized intervals reach 0.91.
+
+\begin{table}[t]
+\centering
+\caption{90\% prediction intervals on unseen test batteries (leak-free harness, 5-seed ensembles). Coverage: mean over the 82 test batteries of the fraction of cycles inside the interval, with a 95\% bootstrap interval over batteries; first 20\%: the same over the first 20\% of each battery's life; width in $10^{-3}$ SOH; last column: number of test batteries with less than 50\% of cycles covered.}
+\label{tab:uq}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llcccc}
+\toprule
+Model & Interval & Coverage & First 20\% & Width & $<50\%$ \\
+\midrule
+\rows{tables/uq.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Pooled training.} Small groups might also benefit from pooling at training time. We trained one model on the training batteries of all groups of a dataset, or of all four datasets, with a one-hot group indicator, and compared each pooled model with the same model trained per group (Table~\ref{tab:pool}). Within XJTU, pooling the six batches lowers the battery RMSE of the MLP by 19\% (27\% in the first 20\% of life); the GRU shows a similar but non-significant trend (0.64 on 13 batteries), and gradient boosting does not benefit. Within TJU pooling makes no significant difference for the neural models and makes gradient boosting slightly worse (ratio 1.08). Pooling across all four datasets hurts almost everywhere, by up to a factor of 2.1 for the GRU on MIT, even with the group indicator: the four datasets differ in chemistry, cycling protocol and preprocessing enough to cause negative transfer. Pooled neural models still do not beat gradient boosting early in life on XJTU (median battery ratio 1.20--1.39, not significant).
+
+\begin{table}[t]
+\centering
+\caption{Pooled training: median ratio of battery RMSE between a model trained on several groups (with a group one-hot) and the same model trained per group; below one: pooling helps. $^{*}p<0.05$, $^{**}p<0.01$ (Wilcoxon paired by battery, Holm over datasets). Within-dataset pooling applies to XJTU (6 batches) and TJU (3 batches) only.}
+\label{tab:pool}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{4}{c}{Whole life} & \multicolumn{4}{c}{First 20\% of life} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Pooled model & XJTU & TJU & HUST & MIT & XJTU & TJU & HUST & MIT \\
+\midrule
+\rows{tables/pool.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section*{S7. The label proxy: trend-controlled correlations}
+Any two quantities that both change with age correlate within a cell, so the median $r$ of 0.89--1.00 between the full-grid charge and SOH (main text, Table~4) does not alone show that the charge measures SOH. Table~\ref{tab:proxydetrend} compares it with the correlation of the (negated) cycle index with SOH, the correlation of cycle-to-cycle differences, and the correlation after removing a per-cell cubic trend in the cycle index from both quantities. On HUST and MIT the cycle index correlates with SOH as strongly as the charge (median 0.97 versus 0.93, and 0.87 versus 0.89), the charge correlates more strongly than the cycle index in only 19\% and 51\% of cells, and the detrended correlation is near zero (0.02 and 0.16). On TJU, XJTU and the nine BatteryLife datasets, where the label also varies around its trend, the detrended correlation remains high (0.87, 0.62 and 0.73--0.97), and the charge correlates more strongly than the cycle index in 74--100\% of cells. The detrended values depend strongly on the trend model (degree 1 versus 5), and cycle-to-cycle differences are dominated by measurement noise in the benchmark datasets (median $-0.12$ to 0.38; 0.38--0.89 in the BatteryLife datasets). Within-cell correlation is therefore not the evidence for a near label; the coulomb-count argument and the error of the charged-capacity model in the main text are.
+
+\begin{table}[t]
+\centering
+\caption{Within-cell correlations with SOH, median [interquartile range] over cells: of the full-grid charge $Q$, of the negated cycle index, of cycle-to-cycle differences of $Q$ and SOH, and of $Q$ and SOH after removing a per-cell cubic trend in the cycle index; last column: share of cells in which $Q$ correlates more strongly with SOH than the cycle index does.}
+\label{tab:proxydetrend}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+% columns of tables/v2_proxy_detrend.tex: dataset & source & cells & r(Q) & r(-cycle) & r(diff) & r(detrended) & share
+\vtworows{v2_proxy_detrend.tex}{8}{rows of tables/v2\_proxy\_detrend.tex}
+\begin{tabular}{llcccccc}
+\toprule
+Dataset & Source & Cells & $Q$ & $-$cycle & differences & detrended & $r_Q>r_{\mathrm{cycle}}$ \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S8. Charge-curve completion pretraining}
+Foundation models pretrained on many cells are a current trend in battery analytics~\citep{lipm2025,pbt2025}. If a partial charge is hard because one window says little about the rest of the curve, a model that has seen the full curves of many other cells might fill in the rest. We tested this with a pretext task suggested by the proxy, \emph{charge-curve completion}. A Transformer receives a random voltage window (0.04--0.35~V) of one cycle's CC curve---tokens are the grid points with their relative charge, $\mathrm{asinh}(dQ/dV)$ and a Fourier encoding of the absolute voltage, so that one model serves all chemistries---and a cross-attention decoder reconstructs the whole curve $Q(v)-Q(v_a)$ on the cell's grid. No SOH label is used. For each benchmark dataset we pretrained on all other sources (leave-source-out: 705--826 cells, about $2\times10^5$ curves; 20,000 steps, and 60,000 for XJTU and TJU), then estimated SOH from the twelve evaluation windows with $N = 1, 2, 4, 8, 16$ or all labeled training batteries (three random draws per $N$), against gradient boosting trained for each window on the same labeled batteries.
+
+Pretraining does not beat gradient boosting (Table~\ref{tab:pretrain}). Fine-tuning the pretrained network helps it relative to the same network trained from scratch when labels are very scarce (34.5 versus 39.7 $\times10^{-3}$ with one labeled battery), but it is no better than gradient boosting on the window (33.8) and falls behind it as labels grow. A hybrid that gives gradient boosting the completed charge and 16 principal components of the pretrained embedding is about 9\% more accurate than gradient boosting with all labels (12.0 versus 13.2), but the same features computed by a randomly initialized network give 12.4, and a network pretrained only on the unlabeled curves of the target's own training batteries gives 12.2. Pretraining on 800 external cells therefore adds at most 2--3\%, significant in only some groups, and pretraining three times longer, which lowers the held-out completion error from about 0.04 to 0.03, does not change the SOH error (ratio 1.00). The completion network is accurate in the sense of its pretext task but not accurate enough for the completed charge to act as the proxy (a linear map of it is 1.2--3.4 times worse than gradient boosting).
+
+\begin{table}[t]
+\centering
+\caption{Charge-curve completion pretraining (leave-source-out, 705--826 cells) and its controls: test RMSE ($\times10^{-3}$), mean over the seven benchmark groups, 12 windows and 3 draws of the labeled training batteries. The column $N=8$ includes only the groups with more than eight training batteries (TJU-0, TJU-1, XJTU-3C, HUST, MIT); ``all'' uses every training battery of every group.}
+\label{tab:pretrain}
+\small
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{5}{c}{Labeled training batteries $N$} \\
+\cmidrule(lr){2-6}
+Estimator & 1 & 2 & 4 & 8 & all \\
+\midrule
+\rows{tables/pretrain.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S9. Stitching in the simulated scenarios: details}
+\paragraph{Per group.} Table~\ref{tab:stitchgroups} gives the random-window scenario per group, including both memory types. The largest gains appear on TJU, the Stanford datasets and HUST (errors 56--69\% below the current window) and the smallest on MIT and XJTU-2C (23\% and 35\%). We do not have a single explanation for this spread: the within-cell strength of the proxy is lowest on MIT, consistent with its small gain, but HUST gains strongly despite a lower correlation than XJTU; how often windows revisit the informative part of the curve and how fast cells age between visits likely matter as well. Under sensor noise the latest-observation memory beats the history average in 11 of 16 groups and the EMA memory in 13 of 16, but on clean data the EMA memory lags behind ageing; the better memory type depends on the group.
+\begin{table}[t]
+\centering
+\caption{Random-window scenario per group: RMSE ($\times10^{-3}$, mean over 3 seeds, all training batteries labeled). Bold: lowest among the gradient-boosting estimators.}
+\label{tab:stitchgroups}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Group & current & hist & hist5 & stitch & stitch-EMA & stitch-lin \\
+\midrule
+\rows{tables/stitch_groups.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+\paragraph{Few labels.} With few labeled training batteries the simplest variant is the most accurate (Table~\ref{tab:stitchscarce}): with two labeled batteries the two-coefficient \emph{stitch-lin} has the lowest error in every scenario, 31--37\% below the current window, because it fits almost nothing. With more labels gradient boosting on the memory takes over.
+
+\begin{table}[t]
+\centering
+\caption{Stitched partial charges with few labeled training batteries: RMSE ($\times10^{-3}$), mean over the 16 groups, 3 draws of the labeled batteries and 3 seeds. Bold: lowest per row.}
+\label{tab:stitchscarce}
+\footnotesize
+\begin{tabular}{llcccc}
+\toprule
+Scenario & Labeled & current & hist & stitch & stitch-lin \\
+\midrule
+\rows{tables/stitch_scarce.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Staleness.} An increment last seen $a$ cycles ago carries the battery's charge of $a$ cycles ago, so with a local fade rate $f$ the stitched charge is biased upward on the scale of $f$ times the charge-weighted memory age $A$. Re-simulating the test batteries of every group and scenario with the same windows (Table~\ref{tab:stitchtheory}, Figure~\ref{fig:stitchtheory}a), the measured bias is ranked like $fA$ across the 80 group--scenario cells (Spearman $\rho=0.62$; Pearson $r=0.80$, or 0.51 without the one sparse-charging outlier) but is 2--3 times smaller by median ratio (the regression slope is 0.2), because the age of a bin is that of its oldest increment. When every charge ends at the top of the grid the bias is larger than $fA$ (median 0.19\% versus 0.12\%), so $fA$ is an approximate scale of the bias, not a bound. The bias is below 1\% of nominal capacity in 76 of the 80 cells; the four exceptions are sparse-charging groups (up to 3.6\%). Across scenarios, the advantage of stitching over the history average is larger where the memory is older (Spearman $\rho=-0.48$, $p<10^{-5}$; Figure~\ref{fig:stitchtheory}b): narrow windows and sparse charges make the memory older but also leave an average of the last ten windows covering little of the curve. Within a scenario this association is not significant, so it reflects the scenarios rather than a dose--response within one.
+
+\begin{table}[t]
+\centering
+\caption{Staleness of the stitched memory per scenario (medians over the 16 groups): mean memory age, local fade rate of the full-grid charge, bias of the stitched charge, fade rate $\times$ charge-weighted age, and the RMSE ratio of the stitched estimator to the history average.}
+\label{tab:stitchtheory}
+\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+Scenario & Age (cycles) & Fade ($10^{-4}$/cycle) & Bias (\%) & $f\!\times\!A$ (\%) & stitch / hist \\
+\midrule
+\rows{tables/stitch_theory.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/stitch_theory.pdf}
+\caption{Mechanism of stitching (16 groups $\times$ 5 scenarios, test batteries, 3 seeds). (a) Mean bias of the stitched charge against fade rate times charge-weighted memory age (dashed: bias equal to that product); one sparse-charging group lies off scale. (b) Ratio of the stitched estimator's RMSE to that of the history average against the mean memory age; below one, stitching is better.}
+\label{fig:stitchtheory}
+\end{figure}
+
+\paragraph{Pooled battery-level ratios.} The previous version of this study pooled test batteries and seeds across groups; Table~\ref{tab:stitchpooled} keeps those figures for reference. Because the ratio of pooled means is dominated by the groups with the largest errors and the Wilcoxon test treats batteries $\times$ seeds of all groups as independent, the main text reports group-level geometric means and sign tests instead. In this table the sensor-noise row uses the EMA memory, which was chosen for that scenario after seeing the results.
+
+\begin{table}[t]
+\centering
+\caption{Simulated scenarios, pooled aggregation (16 groups, 3 seeds, all training batteries labeled). Error: median over groups of the RMSE ($\times10^{-3}$). Ratios: mean battery RMSE of the stitched estimator over that of the same model with the current window only, the mean of the last 10 windows (hist), or the last five windows (hist5), pooled over test batteries and seeds of all groups; in brackets the number of groups in which stitching has the lower error. $^{**}p<0.01$ (Wilcoxon over test batteries and seeds, Holm-corrected over the table).}
+\label{tab:stitchpooled}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Scenario & Error & vs current & vs hist & vs hist5 \\
+\midrule
+\rows{tables/stitch.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S10. Fusing sporadic full charges with partial-charge estimates}
+A battery management system also sees a full charge now and then. We tested fusing such checks with partial-charge estimates in a causal Kalman filter whose state holds the SOH, its fade rate and the battery-specific bias of the partial estimator, with all noise parameters and the final variant chosen on validation batteries (code in \texttt{pcdvn/fusion.py}). On the label-consistent XJTU and TJU groups the fused estimate was significantly better than the better single source in only 1 of 32 settings (Table~\ref{tab:fusion}), because the last full charge with its trend is already close. On HUST, where partial windows are weak (12--31 $\times10^{-3}$), a check every 10 cycles brings the error to 0.8--0.9, and with a check every 100 cycles the filter beats the last check with its trend in three of four windows (for example 2.6 versus 3.9). On MIT the full-charge check is useless (40 $\times10^{-3}$), because its CC segment ends at a protocol-dependent state of charge. Stitching needs no full charge at all; the two can be combined, with the stitched charge as a further observation of the filter.
+
+\begin{table}[t]
+\centering
+\caption{Fusion of full-charge checks every $N$ cycles with partial-charge estimates (label-consistent XJTU and TJU groups): median battery RMSE ($\times10^{-3}$) of the partial-charge estimate, the partial-only filter, the last check carried forward with its trend, and the estimator selected on validation batteries; ratio of the selected estimator to the better single source (named in brackets). $^{*}p<0.05$, $^{**}p<0.01$ (Wilcoxon paired by battery, Holm-corrected per dataset).}
+\label{tab:fusion}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcccccc}
+\toprule
+Data & Window & $N$ & partial & filter & checks & selected & ratio \\
+\midrule
+\rows{tables/fusion.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S11. A Kalman filter over the binned curve}
+The scalar Kalman-filter baseline of the main text (\emph{kscalar}) tracks one capacity. We also tested a filter whose state is the 16-bin charge curve with a per-bin fade rate, in which every partial charge is a window-limited observation with a per-charge gain error and increment noise, its five noise parameters fitted by the innovation likelihood of unlabeled training charges, and gradient boosting mapping the filtered bins to SOH. Its success criteria were fixed before any run. In the sensor-noise scenario this curve-state filter (not the stitched memory of the main text) beats the scalar filter clearly (geometric-mean ratio over groups 0.69, better in 16 of 16 groups) and the history average on average (0.85), but it beats both the latest-observation memory and the history average in the same group in only 9 of 16 groups, below the preset 12; on clean data it is 3--7\% better than the stitched memory (ratios 0.93--0.97), and its conformal intervals reach the target coverage band in only 8 of 16 groups. Most likelihood fits stopped at the iteration limit (189 of 240), so these figures are approximate. We therefore do not propose it, although its error is nominally lower than that of the stitched memory in every scenario (0.53--0.69 relative to the scalar filter, against 0.54--0.77 for the memory); it shows that a curve state carries more than a scalar capacity, but not that filtering beats the simple memory under noise.
+
+\section*{S12. NASA re-analysis: paired tests and per-cell errors}
+Table~\ref{tab:nasatests} gives the paired comparisons over held-out cells behind Table~7 of the main text (voltage grids from training cells only), and Table~\ref{tab:nasawalk} the per-cell errors of the four random-walk cells. With four cells the smallest attainable sign-test and Wilcoxon $p$ is 0.125, and no comparison on these cells is significant. The plain and IR memories were first run with voltage grids set from all cells of a group (label-free but transductive); repeating every estimator with those grids gives the same picture: plain stitch/current 0.73 (20 of 24 cells), RA/hist-w+pairs 1.00 (8 of 24 cells). pairstat denotes the aggregates of the rest pairs with the last charge, without the history average.
+
+\begin{table}[t]
+\centering
+\caption{NASA randomized battery usage, paired comparisons over held-out cells: ratio of mean RMSE, cells in which the first estimator is better, two-sided sign test and Wilcoxon signed-rank $p$.}
+\label{tab:nasatests}
+\footnotesize
+\vtworows{v2_stitch_nasa_tests.tex}{6}{rows of tables/v2\_stitch\_nasa\_tests.tex}
+\begin{tabular}{llcccc}
+\toprule
+Charges & Comparison & Ratio & Cells & Sign $p$ & Wilcoxon $p$ \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{NASA random-walk cells (charges at 0.75--4.5~A): RMSE ($\times10^{-3}$) per held-out cell; columns as in Table~7 of the main text.}
+\label{tab:nasawalk}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+% columns of tables/v2_stitch_nasa_walk.tex: cell & mean & thr & current & hist & hist-w & hist-w+pairs & stitch & stitch-ir & dqdocv & dqdocv-lin & ocv & ocv-lin
+\vtworows{v2_stitch_nasa_walk.tex}{13}{rows of tables/v2\_stitch\_nasa\_walk.tex}
+\begin{tabular}{lcccccccccccc}
+\toprule
+Cell & mean & thr & current & hist & hist-w & +pairs & plain & IR & $\Delta Q/\Delta$OCV & lin & RA & RA-lin \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S13. KIT operational charges: errors per estimator}
+Table~\ref{tab:kiterr} gives the absolute errors behind Table~8 of the main text. Carry: the previous check-up capacity carried forward (uses a label); mean: the training mean SOH. The two-coefficient map of the stitched total is defined only in the 20 conditions in which the memory covers the whole grid, where it is 4.4 times worse than the last charge (5-fold by cell). Protocol (fixed before the run), code and outputs: \texttt{research\_notes/paper1/kit\_stitch\_prereg.md}, \texttt{pcdvn/kit\_stitch.py}, \texttt{results/kit\_stitch}.
+
+\begin{table}[t]
+\centering
+\caption{KIT operational charges: median over the 60 conditions of the mean per-cell RMSE (SOH $\times100$) of each estimator, per split.}
+\label{tab:kiterr}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\vtworows{v2_kit_errors.tex}{9}{rows of tables/v2\_kit\_errors.tex}
+\begin{tabular}{lcccccccc}
+\toprule
+Split & mean & thr & carry & current & hist & kscalar & stitch & stitch-IR \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S14. Home storage field data: ratios and per-system errors}
+Table~\ref{tab:rwthratios} gives every pre-specified and reported ratio behind Section~8.3 of the main text, Table~\ref{tab:rwthsys} the per-system errors. Labels: charge of the full-power discharge of each capacity test listed by \citet{figgener2024home}, relative to the system's first valid test; a test is invalid if the median discharge current is below 0.10 of the nominal capacity per hour (six tests). P: LMO/NMC systems (primary); L: LFP systems (reported, not gated). Protocol (fixed before the operational data were downloaded, apart from the test start times and the first rows of one file, and amended once before they were downloaded), code and outputs: \texttt{research\_notes/paper1/rwth\_stitch\_prereg.md}, \texttt{rawcurves/rwth\_extract.py}, \texttt{pcdvn/rwth\_stitch.py}, \texttt{results/rwth\_stitch}.
+
+\begin{table}[t]
+\centering
+\caption{Home storage field data, paired comparisons over systems: geometric mean of the per-system RMSE ratio [95\% bootstrap interval over systems, 10,000 resamples], systems in which the first estimator is better, two-sided sign test and Wilcoxon signed-rank $p$ (uncorrected). The first three rows of each set are the pre-specified criteria (gated in set P only).}
+\label{tab:rwthratios}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\vtworows{v2_rwth_ratios.tex}{8}{rows of tables/v2\_rwth\_ratios.tex}
+\begin{tabular}{llcccccc}
+\toprule
+Set & Comparison & Systems & Tests & Ratio [95\% CI] & Better & Sign $p$ & Wilcoxon $p$ \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Home storage field data: RMSE per system (percentage points of the first-test capacity); columns as in Table~9 of the main text; --: not defined (fewer than 20 charges before the first test for the ohmic-drop estimate).}
+\label{tab:rwthsys}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\vtworows{v2_rwth_systems.tex}{15}{rows of tables/v2\_rwth\_systems.tex}
+\begin{tabular}{lcccccccccccccc}
+\toprule
+Set & System & Tests & no fade & carry & time & thr & current & hist & hist-w & stitch & IR & kscalar & stitch-lin & hist-w-lin \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{elsarticle-num-names}
+\bibliography{references}
+\end{document}

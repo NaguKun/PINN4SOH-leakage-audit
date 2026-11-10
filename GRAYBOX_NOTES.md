@@ -418,3 +418,297 @@ Kết quả: `select` tốt hơn nguồn đơn lẻ tốt hơn có ý nghĩa ch�
   - Rests are mostly <1 s (median 0.2–0.8 s).
   - Headline gains are now stated relative to the last charge and to the history average.
   - Figure guide line changed to bias = f×A.
+
+## 18. Circular labels in field EV data (go/no-go, 2026-10-27)
+
+Hypothesis: in public field data the SOH/capacity label is computed on the charge the model reads, so accuracy against
+that label rewards overlap with the label integral rather than health estimation. Code in `field/`; literature map in
+`rawdata/field_label_litmap.md` (He et al. 2026 review names the risk; nobody has quantified it).
+
+**Lab check with independent truth (NASA RW, 24 topup cells, 2 A charges; `field/nasa_proxy.py`, kernel
+pinn4soh-field-nasa-proxy v1).** Proxy label = Ah charged 3.95–4.15 V on the same charge (EVBattery-style); truth =
+reference capacity interpolated in time. 4,807 labeled charges, corr(proxy, truth) 0.86, proxy test–retest sigma
+0.10 Ah on a mean of 0.57 Ah. Leave-one-cell-out GB, RMSE in % of the mean label:
+
+| input | vs proxy (trained on proxy) | vs truth (proxy-trained, mapped) | vs truth (trained on truth) |
+|---|---|---|---|
+| formula (sum of in-window increments) | 0 | 4.86 | – |
+| self_full (whole charge, contains window) | 2.35 | 4.95 | 3.36 |
+| self_part (lower half of window) | 6.65 | 5.22 | 3.98 |
+| prev (previous charge, disjoint) | 25.1 | 4.47 | 3.61 |
+| stitch (previous charges, disjoint) | 24.9 | 4.80 | **3.31** |
+| thr (throughput, time) | 34.4 | 5.79 | 5.26 |
+
+Against the proxy, self_part beats stitch in 24/24 cells (p=1e-7, 4x lower error); against the true capacity the
+advantage disappears (13/24, p=0.39) and, trained on the truth, stitch is lowest (self_part better in 8/24, p=0.14).
+Window sensitivity run: kernel v2 (windows 3.90–4.10, 3.95–4.15, 4.00–4.18, 3.85–4.15).
+
+**Changan one-vehicle sample (`field/changan_study.py`).** 1.19 M records, 0–66,300 km, 377 charges. Segments as in
+the paper (wake-up after a >1 h record gap, SOC_s <= 60, forward to SOC 100; capacity = net Ah / (1 - SOC_s)) with BMS
+SOC (OCV table withheld): 345 segments, 140 attached to a charge, 109 with the 3.90–4.05 V window. Labels: mean
+124.7 Ah (nominal 155 Ah), test–retest sigma 9–10 Ah (~8%), and an increasing trend with mileage (+4.4 Ah per
+10^4 km) — i.e. with the released information the label is dominated by SOC noise, larger than the paper's 2.83% MAPE.
+One vehicle only: illustrative, not a test of the paper's (OCV-calibrated) labels.
+
+**Window sensitivity (kernel v2).** Same design, four label windows. Against the proxy, self_part beats stitch in
+every cell (23–24/23–24, p ~ 1e-7; 4.98–8.89% vs 18.7–26.0%). Against the true capacity, proxy-trained self_part is
+never better than proxy-trained stitch (6–13 of 23–24 cells; worse at p ~ 0.05 for 3.90–4.10 and 4.00–4.18 V), and
+truth-trained stitch beats truth-trained self_part in 15–17 cells (p 0.009–0.25). Truth-trained self_full (whole
+charge) is as good as stitch (2.75–3.36 vs 2.96–3.38%), so the own charge carries real health information — the point is
+that the proxy score inflates the overlapping inputs 3–5x and reverses the ranking.
+
+| window (V) | n | corr(proxy,truth) | self_part vs proxy | stitch vs proxy | self_part vs truth (proxy-trained) | stitch vs truth (proxy-trained) |
+|---|---|---|---|---|---|---|
+| 3.90–4.10 | 3765 | 0.88 | 7.16 | 26.0 | 4.74 | 4.18 |
+| 3.95–4.15 | 4807 | 0.86 | 6.65 | 24.9 | 5.22 | 4.80 |
+| 4.00–4.18 | 5873 | 0.82 | 4.98 | 23.6 | 5.71 | 5.15 |
+| 3.85–4.15 | 2491 | 0.89 | 8.89 | 18.7 | 4.42 | 4.14 |
+
+**EVBattery (`field/evb_study.py`, kernel pinn4soh-field-evb).** 1.28 M snippets; labeled charges 26,977 / 15,816 /
+1,239 (datasets 1/2/3; 100 / 83 / 8 cars). The label is constant within a charge. The circular hypothesis is NOT
+supported on the released (anonymized) data: labeled snippets charge at a median 17 A (the label is defined at 35 A),
+the in-snippet Ah/ΔSOC has zero correlation with the label (r = -0.002, dataset 1), and the own charge is no better than
+the history of previous charges. Car-grouped 5-fold RMSE (Ah), dataset 1 / 2 / 3:
+- snippet task (one snippet -> label), GB on increments + summary + mileage: 1.02 / 1.21 / 2.92 (random folds
+  0.90 / 0.94 / 0.48 — random splits leak, 6x on dataset 3); published best 1.69 (LSTM) / 1.39 (XGBoost)
+- mileage only: 1.14 / 1.45 / 1.71; global mean (label sd): 1.86 / 1.52 / 1.63
+- charge level: self 0.91 / 0.92 / 1.75; hist (10 previous, disjoint) 0.91 / 0.89 / 1.61; stitch 0.93 / 1.05 / 1.71;
+  prev 1.04 / 1.07 / 1.59; mileage 1.19 / 1.47 / 1.59
+- carry (the car's previous label, no model): 0.79 / 0.55 / 0.98 — beats every estimator
+- test–retest sigma between consecutive labeled charges: 0.52–0.57 / 0.35–0.38 / 0.56–0.83
+So published EVBattery baselines barely beat a constant (1.69 vs 1.86) and lose to mileage alone; the labels are
+strongly persistent within a car.
+
+**Value of charging data beyond mileage and the previous label (`field/evb_value.py`, kernel pinn4soh-field-evb-value).**
+Labeled charges that have a previous label in the car; car-grouped GB RMSE (Ah), datasets 1 / 2 / 3:
+mileage 1.19 / 1.47 / 1.58 | carry raw 0.79 / 0.55 / 0.98 | carry model 0.75 / 0.57 / 1.23 | self 0.90 / 0.93 / 1.77 |
+hist 0.91 / 0.89 / 1.57 | carry+self 0.68 / 0.54 / 1.32 | carry+hist 0.72 / 0.55 / 1.28.
+The own charge adds 9% / 5% over the previous label on datasets 1 / 2 (none on dataset 3, 8 cars); disjoint history
+adds 4% / 3%. Without independent truth we cannot tell whether that extra comes from health or from what the charge
+shares with its label.
+
+**CORRECTION after independent verification (same night).** The EVBattery statement "circular hypothesis NOT
+supported" above is wrong. The r = -0.002 used the wrong feature (full-pack Ah/ΔSOC over ~4% SOC per snippet, very
+noisy), and the in-script reconstruction needed full window coverage, which the anonymized voltages almost never
+reach. Recomputing each labeled charge's own Ah in 3.77–4.05 V from its snippet increments, scaled by window coverage
+(>= 75%; `field/evb_formula.py`, local pandas, seconds), datasets 1 / 2 / 3:
+- r(label, recomputed) 0.81 / 0.78 / 0.48; median label/recomputed 1.03 / 1.03 / 1.04 — the label is that charge's
+  own in-window Ah (at ~17 A, despite the "35 A" in the paper)
+- within-car detrended r with the label: own charge 0.45 / 0.38 / 0.14 vs previous charge 0.08 / 0.17 / 0.03 — the
+  label's charge-to-charge fluctuation is shared with its own charge only
+- two-parameter formula (fitted on training cars, 5 car folds): own charge 1.08 / 0.97 / 1.32 Ah, previous charge
+  1.67 / 1.31 / 1.39 Ah; published best 1.69 (LSTM) / 1.39 (XGBoost); label sd 1.84 / 1.53 / 1.46; GB on the same charges:
+  self 0.83 / 0.84 / 1.73, hist 0.87 / 0.85 / 1.58, mileage 1.16 / 1.44 / 1.56.
+So a no-learning recomputation from the input beats the best published models by 30–36%, and the same formula on the
+adjacent charge (capacity unchanged) is 35% / 26% worse: that gap is what the label shares with its own charge.
+Also corrected: NASA `self_part` was the whole charge below the window midpoint (bins under the window included), not
+half of the window; rerun with `self_below` (that input) and `self_half` (lower half of the window only). The NASA
+rank change is "no better against truth", not a reversal (main window 13/24, p = 0.39). The "3–5x" proxy advantage is
+2.1–4.7x. "Published best 1.39 (XGBoost)" for dataset 2 is correct (Lu et al. Table 3: RF 1.42, XGBoost 1.39, MLP 1.43,
+GCNN 1.42, LSTM 1.41); the literature map quoted only the LSTM row. Changan: labels contained gross outliers (min -105 Ah) and Ah was clipped across record gaps; rerun
+with gap-aware integration, a 50–250 Ah plausibility filter and a Theil–Sen trend.
+
+**Changan rerun (kernel v3: gap-aware Ah, 50–250 Ah filter, Theil–Sen).** 345 segments, 38 dropped as implausible,
+only 38 charge-only (driving discharge < 5%); 129 attached to a charge, 109/104 with the window (mean/max cell
+voltage). Labels 83–151 Ah (mean 125, nominal 155), test–retest sigma 10.6 / 6.8 Ah (5–8%), Theil–Sen trend
++5.3 Ah per 10^4 km (95% CI 4.0–6.6), i.e. capacity rising with mileage: with the released information (BMS SOC, no OCV
+table) the paper's labels cannot be reproduced; cause not established (SOC_s correlation only -0.13; temperature
++0.16 / +0.32). Shared-noise test inconclusive here: own vs previous Q_HI residual correlation -0.04 vs -0.06 (mean
+voltage), 0.47 vs 0.41 (max voltage). One vehicle; not evidence about the paper's own labels.
+
+**NASA rerun with a strict snippet (kernel v3).** `self_half` = increments of the lower half of the label window only.
+RMSE % of the mean label; four windows (3.90–4.10 / 3.95–4.15 / 4.00–4.18 / 3.85–4.15):
+- vs proxy, proxy-trained: self_half 8.15 / 7.94 / 5.41 / 8.97, stitch 26.0 / 24.9 / 23.6 / 18.7 — self_half better in
+  every cell (24/24, 23/23; p = 1.2e-7 / 2.4e-7), 2.1–4.4x lower
+- vs truth, proxy-trained: self_half 4.89 / 5.39 / 5.82 / 4.46, stitch 4.18 / 4.80 / 5.15 / 4.14 — self_half better in
+  only 7 / 11 / 6 / 8 cells (p 0.018 / 0.14 / 0.016 / 0.34)
+- vs truth, truth-trained: self_half 4.09 / 4.61 / 4.48 / 3.66, stitch 3.01 / 3.31 / 3.38 / 2.96 — stitch better in
+  17–18 cells in every window (p 0.005 / 0.031 / 0.013 / 0.005)
+So a snippet holding half of the label window looks 2–4x better than history against the label proxy and is
+significantly worse than history against the true capacity. self_full (the whole charge) equals stitch vs truth
+(13–14 cells, p 0.29–0.99).
+
+**Same-row formula contrast and bootstrap CI (`field/evb_formula.py`, kernel pinn4soh-field-evb-formula v2).**
+On charges whose preceding charge also covers the window (9,306 / 7,428 / 624): formula on the own charge 1.01 / 0.93 /
+1.19 Ah vs on the preceding charge 1.67 / 1.31 / 1.39 Ah (label sd 1.79 / 1.48 / 1.32), median 242 / 199 / 221 km apart.
+Detrended own - previous correlation difference, 95% vehicle bootstrap: 0.30–0.45 / 0.17–0.25 / 0.05–0.33.
+
+**Sixteen lab groups (`field/lab_proxy.py`, kernel pinn4soh-field-lab-proxy v1; the final summary print crashed, CSV
+complete; print fixed).** Field labeling simulated on full-charge lab data (random start, window 50–80% of grid), 3
+seeds, clean / noisy (1% gain, 2% increment noise). Per group, mean over held-out cells and seeds:
+- vs proxy: self_full beats stitch in 16/16 (median ratio 0.44 / 0.21, p = 3e-5); self_half beats stitch in 11 / 13 of
+  16 (p 0.23 / 0.065; median ratio 0.87 / 0.53)
+- vs true SOH, SOH-trained: stitch beats self_full in 13/16 (ratio 1.19 / 1.28, p 0.018 / 0.025) and self_half in 15/16
+  (2.2 / 2.5x, p 0.0013 / 6e-5)
+- proxy-trained mapped to SOH: all inputs ~equal (median ratio 1.00–1.03): corr(proxy, SOH) ranges -0.87 (XJTU 2C) to
+  0.98 (TJU 1), so the fixed-window charge is an inconsistent health proxy in lab protocols and limits every
+  proxy-trained model.
+Reading: the rank reversal (best vs proxy, worse vs truth) holds for the whole own charge in 13/16 groups; the proxy
+advantage of the half-window snippet needs label noise shared with the input (strong on NASA, weak on clean lab data).
+Manuscript: `paper_field/main.tex` + `supplementary.tex` (Patterns format), verified against sources by an agent and
+corrected (profile mean not sum, same-row contrast, Changan scope, 9%/5% baseline, softened claims).
+
+**Denoised stitched memory (dstitch, `field/memory.py`; K = 20, H = 10 fixed a priori) — pre-set go/no-go: NO-GO.**
+Threshold set before the runs: SOH-trained vs truth, dstitch beats both stitch and hist in >= 12/16 noisy and >= 8/16
+clean lab groups, and beats stitch in >= 15/24 NASA cells.
+- Lab (pinn4soh-field-lab-proxy, results/field_lab_proxy2): beats both in 9/16 noisy (FAIL), 8/16 clean (pass).
+  Noisy: dstitch < stitch 13/16 (median ratio 0.905, p 0.021), < hist 11/16 (0.905, p 0.25). Clean: < stitch 8/16
+  (0.998), < hist 13/16 (0.90, p 0.074). Mean RMSE noisy dstitch 1.26 / stitch 1.40 / hist 1.32 SOH points.
+- NASA (pinn4soh-field-nasa-proxy, results/field_nasa_proxy4), dstitch < stitch: 12 / 14 / 10 / 13 of 24/24/24/23
+  (FAIL in every window); < hist 13 / 16 / 15 / 13.
+- EVBattery (pinn4soh-field-evb-value v2): dstitch 0.89 / 0.91 / 1.78 Ah vs hist 0.91 / 0.89 / 1.57; carry+dstitch
+  0.71 / 0.58 / 1.35 vs carry+hist 0.72 / 0.55 / 1.28.
+Reading: under lab label noise dstitch improves on single-reading stitch (~10%), but not consistently on the plain
+history mean, and not on NASA or EVBattery. Not a method contribution; the paper stays an audit paper.
+
+**Correction — noise-matched EVBattery comparison (found while drawing the figure).** The vehicle's preceding charge is
+often unlabeled, and unlabeled charges' recomputed in-window Ah is much noisier (detrended sd 3.7 / 2.7 / 3.8 Ah vs
+1.2 / 1.2 / 0.9 for the labeled own charge). Restricting to charges whose preceding charge is labeled too (comparable
+noise, sd 1.1 vs 1.3), local check on charges_<ds>.csv:
+- detrended r own / prev: 0.47 / 0.18, 0.37 / 0.28, 0.13 / 0.06; difference 0.29 (0.21–0.38) / 0.09 (0.05–0.12) /
+  0.07 (0.04–0.23): still positive, smaller on datasets 2–3
+- formula refit on those rows: own 0.89 / 0.90 / 1.30 vs preceding 0.95 / 0.92 / 1.32 Ah. The earlier 1.01 vs 1.67
+  ("66% / 42% higher") came mostly from the preceding-charge formula being fitted on noisy unlabeled charges.
+- carrying the previous label on the same rows: 0.63 / 0.41 / 1.00 Ah.
+=> The EVBattery evidence of circularity is the label definition plus a modest shared-noise signal (clear on dataset 1);
+the own-vs-adjacent formula gap is NOT evidence. The ranking-reversal evidence rests on NASA and the 16 lab groups.
+Official numbers: evb_formula.py *_lab columns (kernel pinn4soh-field-figures v2).
+
+## 19. Probabilistic stitching (kstitch) — go/no-go Stage 0 (thresholds fixed 2026-10-30, before any run)
+- Motivation: research-gap report `reports/Khoảng trống nghiên cứu phương pháp SOH.md` (notes in `research_notes/`). Ranked direction 1: the 16-bin charge curve as a drifting latent state, partial charges as window-limited noisy observations (per-charge common gain error + increment noise), Kalman filter, parameters fitted by innovation likelihood on unlabeled training charges. Closest prior work: Zheng et al. AE 2019 / Lai et al. Energy 2021 (scalar capacity EKF), Guo et al. 2025 (deterministic splicing), Cornejo et al. 2026 (static GP OCV), Plett 2011.
+- Code: `pcdvn/kstitch.py` (reuses the random stream of `pcdvn/stitch.py`, so all stitch.py estimators are recomputed on identical simulated charges; adds dstitch, kscalar = Zheng/Lai-style scalar KF, kstitch, kstitch-nog = no gain term), `pcdvn/kstitch_analysis.py` (prints the verdict), `pcdvn/run_stitch.py --script kstitch.py`.
+- Primary method fixed in advance: kstitch (5 parameters by innovation likelihood on ≤5 training batteries, GB on filtered bins + total + sds). Unit = group (mean over 3 seeds of bRMSE, all training batteries labeled, all cycles); ratio = geometric mean over the 16 groups; wins = groups.
+- Pre-registered GO thresholds (all must hold):
+  - (a) noisy: kstitch / hist ≤ 0.89 and kstitch beats both stitch and hist in ≥ 12/16 groups.
+  - (b) random, narrow, topup, sparse: kstitch / stitch ≤ 1.02 in each; kstitch beats hist in ≥ 13/16 groups (random).
+  - (c) novelty: noisy kstitch / kscalar ≤ 0.95 and better in ≥ 11/16 groups. If (c) fails, no "curve latent" claim.
+  - (d) noisy: conformal 90% coverage within [0.85, 0.95] in ≥ 12/16 groups (raw coverage reported too).
+  - Stage −1 (informational for direction 2): 2 SVD components explain ≥ 95% of within-cell change of the binned true curve in ≥ 12/16 groups.
+- If (a) fails: stop direction 1 and record the negative result. Stage 1 (NASA RW: beat rest-anchored in ≥ 15/24 cells and hist in ≥ 18/24, Wilcoxon vs RA p < 0.05) only after a GO.
+- Procedure fixes after an independent code review (2026-10-30, before any full run; thresholds unchanged): analysis crash (`t.hist` = pandas method), bounded Nelder-Mead with equal log-steps (rho was barely moving), kscalar gets its own start (share sd 0.02) and drops the aliased gain parameter, Cholesky likelihood, conformal quantile `method='higher'` (approximate, CV+-style), completeness check (16 groups × 3 seeds in all 5 scenarios, else no GO). The kstitch prior = mean of the training batteries' first 10 charges, i.e. a nominal fresh-cell curve (stated as such).
+- **Outcome (2026-10-30, 240/240 runs on Kaggle CPU, results in `results/kstitch/`, verdict in `results/kstitch/analysis.txt`; independent verifier recomputed every number from the raw CSVs): NO-GO.** Code timestamps (04:39 UTC) predate the first result file (04:52 UTC); baselines current/hist/stitch/stitch-ema are bit-identical to `results/stitch3`.
+  - (a) FAIL: noisy kstitch / hist 0.848 (passes ≤ 0.89) but beats both stitch and hist in the same group in only 9/16 (stitch alone 12/16, hist alone 13/16; per seed 12, 11, 10). The joint reading was the one coded before the runs and is kept. Losing groups: HUST, MIT, XJTU-3C, MICH_EXP (to stitch); XJTU-R2.5, MICH, UL_PUR (to hist).
+  - (b) PASS: kstitch / stitch 0.969 random, 0.960 narrow, 0.934 topup, 0.969 sparse; random beats hist 16/16.
+  - (c) PASS: noisy kstitch / kscalar 0.693, 16/16 (the curve state beats a Zheng/Lai-style scalar capacity KF clearly).
+  - (d) FAIL: conformal coverage in [0.85, 0.95] in 8/16 (3 below, 5 above; pooled mean 0.920). Six groups have only 2 test batteries, so per-group coverage is noisy. Raw ±1.645 sd intervals cover badly (in band 3/16; MIT 0.03), so the filter's own sd is not calibrated.
+  - Battery level, noisy: kstitch / hist 0.846 (p 6e-43), / stitch 0.944 (p 1e-11), / stitch-ema 0.941 (p 0.02), / dstitch 0.999 (p 0.71). In the noisy scenario kstitch is no better than dstitch (which itself failed §Round 10); in the clean scenarios it is 2–11 % better than dstitch.
+  - Caveats: 189/240 kstitch fits hit the 80-iteration cap (success=False); 51/240 had a parameter on a bound (mostly sigma_e at 0.2). Fit quality is approximate.
+  - Stage −1: 2 SVD components ≥ 95 % in 9/16 → direction 2 (low-rank curve state) dropped.
+  - Per the pre-registration, direction 1 stops here as a NO-GO; Stage 1 (NASA) is not run. Usable facts: curve-state filtering beats scalar capacity filtering by ~30 % and is never worse than stitch on clean data, but its gain over simple history/stitch baselines under noise is not consistent across groups.
+
+## 20. Direction 3 — half-cell physics as the observation operator: Stage A feasibility (thresholds fixed 2026-10-30, before any run)
+- Idea: a CC charge curve on the voltage grid is V(q) = U_p(x_p0 − q/C_p) − U_n(x_n0 + q/C_n) + η0 + η1·q (half-cell OCPs from PyBaMM parameter sets; η = lumped overpotential). Resistance growth shifts the curve up and truncates the CC charge faster than capacity fades (HUST cell 1-1: CC charge on the grid 1.055 → 0.613 while SOH 1.068 → 0.854), so the CC charge total is not the label; the physics fit separates the shift (η) from capacity (C_p, C_n, x offsets = LAM/LLI) and gives a label-free capacity C_phys = OCV charge between the grid ends with η = 0. Stage A tests this on FULL CC curves (upper bound); Stage B (partial windows, EKF over the physical state) only after a GO.
+- Code: `pcdvn/physfit.py` (all 16 groups, cycles strided by 5; OCP pair per group chosen among Prada2013, Mohtat2020, Chen2020, NCA_Kim2011, Marquis2019, Ecker2015 by the median cycle-0 fit error of the TRAINING batteries only, no labels).
+- Estimators (linear map SOH ≈ a·F + b fitted on labeled training batteries; n = 2 labeled batteries, 5 draws shared by all F; n = all for reference): F = qtot (CC charge on the grid), tmpl (control without physics: q_k(V) ≈ s·q_0(V − Δ) on the battery's own first curve, F = s·q_0 total), phys (C_phys). Reported too: ratio estimators SOH_first·F_k/F_first (one label per test battery), GB on 16 binned increments + t.
+- Unit = group (bRMSE over test batteries); ratio = geometric mean over groups; wins strict.
+- Pre-registered GO thresholds (all must hold):
+  - A1: median V-RMSE of the physics fit over test-battery curves ≤ 20 mV in ≥ 11/16 groups.
+  - A2: phys-lin / qtot-lin (n = 2) ≤ 0.85 and better in ≥ 11/16 groups.
+  - A3: phys-lin / tmpl-lin (n = 2) ≤ 0.95 and better in ≥ 9/16 groups (physics must beat a self-template shift).
+  - If A2 fails: drop direction 3. If A2 holds and A3 fails: no physics claim (the template shift explains the gain).
+- Procedure fixes after an independent code review (2026-10-30, before any full run; thresholds unchanged): n = 2 draws sampled row indices instead of batteries (critical); the template control now extrapolates q_0 linearly below the grid and re-references at the lower grid end (otherwise a shifted template lost the charge below v0 and A3 would be easier to pass); warm starts rescaled to the cycle's charge with a cold-start fallback; capacity clamping logged; NaN-robust first curve; ratio anchor = first row of each test battery; physical limits x_p0 = 1, x_n0 = 0 not counted as bound hits.
+- **Outcome (2026-10-30, 16/16 groups on Kaggle CPU, `results/physfit/`, verdict `results/physfit/analysis.txt`; independent verifier recomputed it): NO-GO.** A1 PASS (fit ≤ 20 mV in 14/16; MIT 46.6, MICH_EXP 23.8 fail). A2 FAIL: phys-lin / qtot-lin 2.352, better in 1/16. A3 FAIL: phys-lin / tmpl-lin 2.022, 1/16. Even with an oracle per-battery offset, phys loses to qtot in 15/16 (GM 2.46×); ratio estimators (one label per test battery): phys beats qtot in 8/16 (GM 0.97).
+  - Mechanism: C_phys is almost perfectly anti-correlated with the fitted η0 within a battery (median r −0.96 to −1.00 in 11/16 groups); η0 absorbs the mismatch between the surrogate PyBaMM OCPs and the real cells (means +364 to +594 mV in TJU-1, CALCE, SDU, XJTU-3C; ≈ −200 mV in HUST, MIT). A good V(q) fit (1–10 mV) does not identify capacity: several (η0, x offsets, C) combinations fit equally. Where η0 is small (Stanford, MICH, UL_PUR, HNEI) phys only ties qtot.
+  - Informational: the self-template shift (tmpl) does not beat qtot either (n = 2: 1.163, 6/16); qtot-lin beats GB at n = 2 (0.894, 8/16).
+  - Direction 3 stops in this form (generic OCPs + lumped overpotential). A cell-specific OCP (half-cell measurements) would be a new experiment, not available in public lab data.
+
+## 21. Real data (KIT, Luh & Blank 2024): condition-robust capacity from operational charges — Stage K0 (thresholds fixed 2026-11-05, before extraction finished and before any label was looked at)
+- Data: KIT NMC/C-SiO 18650 (LG HG2, 3.0 Ah), RADAR4KIT DOI 10.35097/1947, CC BY 4.0; fetched on Kaggle (`rawcurves/kit_fetch.py`, kernel pinn4soh-kit-fetch), extracted by `rawcurves/kit_extract.py`. Cyclic (48 conditions: 0/10/25/40 °C × 3 SoC windows × 4 C-rate pairs) and profile (WLTP, 12 conditions) cells, 3 per condition; calendar cells unused. Labels: check-up (CU) capacity, 1/3 C at 25 °C, every ~3 weeks (independent of the operational charges). Inputs only raw V, I, T of operational charges (cyc_condition 1); cycler-derived cap_aged_est / soh_cap / soc_est are label-derived and excluded; CU charges are excluded as inputs.
+- Sample = (cell, CU j ≥ 1): input = the last regular charge ending ≤ 7 days before the CU; label = CU capacity / 3.0. Cells need ≥ 3 CUs.
+- Features: CC-phase charge in 9 bins of 50 mV over 3.60–4.05 V (NaN outside the charge), + cell temperature, CC current, CC charge. raw = measured voltage; irc = IR-corrected voltage V − I_cc·R30, R30 = (V 30 s into the charge − rest voltage)/I_cc measured on the same charge (label-free).
+- Estimators: raw-GB, irc-GB (irc also gets R30 as a feature), raw-ridge, irc-ridge; carry (previous CU, reference only).
+- Splits: S1 leave-one-temperature-out (4 folds), S2 leave-one-charge-rate-out (1/3, 1, 5/3 C; 3 folds), S3 5-fold by cell (in distribution). Metric: per-cell RMSE of SOH ×100, mean over test cells of a fold; ratio = geometric mean over folds.
+- Pre-registered thresholds:
+  - G0 (the problem exists): raw-GB S1 mean RMSE ≥ 1.3 × raw-GB S3 mean RMSE; otherwise condition shift is not a problem on KIT and the direction stops.
+  - G1 (primary): S1 irc-GB / raw-GB ≤ 0.85, better in ≥ 3/4 folds, cell-level Wilcoxon (all S1 test cells) p < 0.05.
+  - G2: S2 irc-GB / raw-GB ≤ 0.90, better in ≥ 2/3 folds.
+  - G3 (no in-distribution loss): S3 irc-GB / raw-GB ≤ 1.05.
+  - GO = G0–G3 all hold. If G1 fails: IR correction from the charge onset does not fix condition shift; stop this variant and record.
+  - Clarification before any label/result was seen: the charge-rate folds of S2 use the measured CC current (1 A ≈ 1/3 C, 3 A ≈ 1 C, 5 A ≈ 5/3 C), because profile cells have age_chg_rate = 0 in the EOC table.
+- Procedure fixes after an independent code review (2026-11-05, before the extraction finished and before any label was used; thresholds unchanged): CC current from 30 s–5 min into the charge and CC-end search from the second sample (the first 30 s window mean can be partly at rest); rest detection = ≥ 1 rest sample before the charge (rest length saved); empty-safe npz and per-cell try/except; extraction re-run in kernel pinn4soh-kit-extract2. kit_k0: cells whose clock offset differs from the global mode by > 300 s are dropped, samples whose charge temperature differs from the chamber temperature by > 8 °C are dropped (guards against a mis-assigned 25 °C check-up charge), fold counts asserted (S1 4, S2 3, S3 5), and a pre-flight table of finite R30 / irc / raw bins by temperature × cell type is printed before the verdict. G0 uses the mean over all test cells (pooled), the same cells in S1 and S3. Known deviation: R30 is the first sample ≥ 30 s after the charge start, i.e. a 30–60 s window mean on 30 s logs (cyclic) and ≈ 30 s on 2 s logs (profile); the Wilcoxon test is two-sided and also requires a negative median difference.
+- **Outcome (2026-11-05; extraction pinn4soh-kit-extract2: 180 cells, one clock offset, R30 finite 100 %; analysis pinn4soh-kit-k0: 2133 samples, 177 cells; independent verifier reproduced every number, no leakage found): NO-GO overall, primary gate passed.**
+  - G0 PASS: raw-GB S1 4.41 vs S3 2.13 (×2.07): condition shift is real on KIT.
+  - G1 PASS: S1 irc-GB / raw-GB 0.760, better in 4/4 temperature folds (T0 4.64 vs 5.34, T10 2.92 vs 4.13, T25 3.27 vs 4.16, T40 2.79 vs 4.04), Wilcoxon p 5.7e-8 (177 cells; overstated by 3 replicates per condition).
+  - G2 FAIL: S2 irc-GB / raw-GB 1.181, better only in the interpolating 3 A fold; the 1 A and 5 A folds extrapolate in the held-out current (R5 7.59 vs 4.93). Informational, not counted: irc-ridge / raw-GB 0.808 on S2 (but 1.47 on S3).
+  - G3 PASS: S3 1.007.
+  - Caveats (verifier): the S1 gain comes from cyclic cells (T0 profile cells: irc 5.18 vs raw 3.18, n = 9); irc bins are finite in 55–79 % vs raw 99 % (the IR shift pushes the top bins out of the charge) and the NaN pattern depends on the condition, a possible confound GB can exploit; S2 folds unbalanced (96/36/45 cells).
+  - Reading: IR-correcting an operational charge with its own onset resistance makes GB robust to unseen temperatures but not to unseen charge rates. Not a general condition-robustness claim yet.
+
+## 22. KIT Stage K1 — whole-charge IR correction, condition-free inputs (fixed 2026-11-05, after K0, before re-extraction)
+- Motivation from K0 (inputs only, no labels): the CC phase almost vanishes at 5 A and 0–10 °C (IR-corrected CC data end below ~3.5 V), so CC-only bins are NaN in a condition-dependent pattern (a confound), and GB cannot extrapolate in i_cc / q_cc to an unseen current.
+- Change: apply the correction to the whole charge, CC and CV, V_c(t) = V(t) − I(t)·R30 (in CV the current decays, so V_c rises towards 4.2 V); charge on the 10 mV grid of V_c (`q_ircw`, re-extraction pinn4soh-kit-extract3). Window rule fixed now: the widest window with 50 mV-aligned ends in which ≥ 95 % of the input charges of EVERY temperature × rate group are finite; 50 mV bins inside it.
+- K1-main = GB on the whole-charge IR-corrected bins + R30 only (no temperature, current or CC charge). Arms also reported: K1-ridge (same features), K0 irc-GB, raw-GB (comparator, as in K0). Same samples, splits and metric as §21.
+- Thresholds (K1-main vs raw-GB): H1 S1 ≤ 0.85 and better in ≥ 3/4 folds; H2 S2 ≤ 0.90 and better in ≥ 2/3 folds; H3 S3 ≤ 1.05; H0 the window rule yields ≥ 4 bins. GO = all. KIT is reused (K0 was looked at), so a GO here is provisional: a confirmation on a second real dataset with thresholds fixed before its download is required before any method claim.
+- **Outcome (2026-11-08, kernel pinn4soh-kit-k1, same 2133 samples / 177 cells): NO-GO.** Window w3.40–3.95 V (11 bins; coverage ≥ 0.96 in every group, K1 features finite ≥ 99.5 %).
+  - H0 PASS (11 bins). H1 PASS: S1 k1-GB / raw-GB 0.806, better in 3/4 (T0 5.51 vs 5.34 worse; T10 3.20 vs 4.13, T25 2.42 vs 4.16, T40 3.69 vs 4.04).
+  - H2 FAIL: S2 1.218, 1/3 (R1 5.82 vs 5.63, R3 4.46 vs 5.40, R5 10.43 vs 4.93). H3 FAIL: S3 1.274, 1/5 (dropping temperature / current / CC charge costs in-distribution accuracy).
+  - Informational: k1-GB / irc-GB 1.061 (S1), 1.031 (S2), 1.266 (S3); k1-ridge / raw-GB 1.27 / 1.34 / 2.33. S1 by cell type: profile cells now gain (3.76 vs 4.54) but cyclic gain is smaller than K0 irc (3.67 vs 3.10).
+  - Reading: the whole-charge correction removes the NaN confound and helps profile cells, but an unseen 5 A charge still breaks every absolute-feature estimator (ohmic R30 does not remove the rate-dependent diffusion polarization). Absolute curve features cannot transfer to an unseen current; next stage removes the condition by self-referencing (§23).
+
+
+## 23. KIT Stage K2 — self-referenced, IR-compensated partial charge (fixed 2026-11-09, after K1, before any K2 run)
+- Idea: absolute curve features carry the operating condition (K0/K1: unseen 5 A breaks every absolute estimator). Each cell is referenced to its own first regular charge after its BOL check-up (CU0), so the condition offset cancels: inputs are changes relative to that reference, the target is the capacity relative to CU0 (C0 is a BOL measurement, label-free afterwards; in the field it is the nominal / BOL capacity).
+- Reference charge: the first regular (cyc_condition 1) charge starting after CU0 and ending ≤ 7 days after it; cells without one are dropped from ALL arms (same samples everywhere). Same temperature guard (|T − T_set| ≤ 8 °C).
+- Window: the K1 rule recomputed on inputs and references together (whole-charge IR-corrected curve q_ircw, 50 mV points). Q_win = q(V_hi) − q(V_lo).
+- Arms (prediction of SOH = C/3.0; all except raw-GB use C0):
+  - anchor: C0 (no fade; floor any method must beat).
+  - ratio (training-free): C0 · Q_win,j / Q_win,ref.
+  - raw-GB-a (comparator): GB on the K0 raw features (bins + temperature, current, CC charge), target C/C0.
+  - **K2-main: ridge** on ρ = Q_win,j/Q_win,ref − 1, the relative bin changes (q_bin,j − q_bin,ref)/Q_win,ref, and ΔR30 = R30_j − R30_ref; target C/C0 − 1. No temperature / current / absolute-curve features.
+  - k2-GB (same features), raw-GB (K0 comparator without C0): informational.
+- Same samples (minus cells without a reference), splits S1/S2/S3 and per-cell RMSE metric as §21.
+- Thresholds (K2-main vs raw-GB-a): J1 S1 ≤ 0.85 and better in ≥ 3/4 folds; J2 S2 ≤ 0.90 and better in ≥ 2/3; J3 S3 ≤ 1.05; J4 K2-main / anchor ≤ 0.80 in each of S1, S2, S3 (it must track fade, not just C0). GO = J1–J4. KIT reused → a GO is provisional until confirmed on a second real dataset with thresholds fixed before its download.
+- **Outcome (2026-11-09, kernel pinn4soh-kit-k2; 177/177 cells have a reference charge, median 1.85 days after CU0; 2133 samples): NO-GO, clear.**
+  - The window rule over inputs + references collapsed to 3.85–3.95 V (2 bins): reference charges (fresh cells) are covered less at low voltage (min group coverage 0.91–0.94 below 3.85 V); 295 samples have NaN ρ.
+  - J1 S1 k2-ridge / raw-GB-a 1.886 (0/4); J2 S2 1.946 (0/3); J3 S3 3.889 (0/5); J4 PASS (vs anchor 0.44 / 0.53 / 0.44).
+  - The training-free ratio does not track capacity at all (ratio / anchor 1.07, 1.10, 1.06): the IR-compensated charge in a fixed voltage window does not shrink in proportion to capacity (fade is not uniform in voltage; anchor RMSE ≈ 19, i.e. large fade). raw-GB-a ≈ raw-GB (C0 adds nothing).
+  - Reading: self-referencing on a narrow window throws away the information that absolute features keep; not a fix. KIT so far: the only replicated positive effect is IR compensation under unseen temperature (K0 0.760 4/4, K1 0.806 3/4); unseen charge rate fails for every variant.
+
+## 24. Confirmation of the KIT temperature result on NASA Randomized Walk — Stage N1 (fixed 2026-11-09, before any N1 run; NASA labels not looked at for this question)
+- Claim under test (from K0 G1 / K1 H1): IR-compensating an operational charge with its own onset resistance makes a learned capacity estimator robust to an unseen ambient temperature.
+- Data: NASA Randomized Battery Usage (data/nasa_rw, rawcurves/extract_nasa_rw.py). Cells whose field charges are 2 A charges to full after random-walk discharge: room temperature RW1–8, RW13–20 (16 cells), 40 °C RW21–28 (8 cells). RW9–12 (random-walk charging, room only) excluded. Labels: 2 A reference discharge capacity / 2.1 Ah, every 1500 random-walk steps; reference charges/discharges never used as inputs.
+- Sample = reference j (all j): input = the last field charge starting before the reference and ≤ 3 days before it, with a rest voltage before it. R = (V_first − V_rest)/I on that same charge (label-free).
+- Features exactly as K0 (no temperature feature here — not in the extracted data — for both arms): raw = CC charge in 9 bins of 50 mV over 3.60–4.05 V of the measured voltage + current, CC charge, start voltage; irc = same bins on V − I·R + R. HistGB (max_iter 300, seed 0), sample weight 1/(samples per cell).
+- Splits: S1 leave-one-temperature-out (2 folds: room, 40 °C); S3 4-fold by cell (seeded permutation). Metric: per-cell RMSE of SOH ×100, mean over the test cells of a fold; ratio = geometric mean over folds.
+- Thresholds: N0 raw-GB S1 / S3 ≥ 1.3 (condition shift present; if it fails the confirmation is uninformative, reported as such); N1 S1 irc-GB / raw-GB ≤ 0.85 and better in 2/2 folds; N2 S3 irc-GB / raw-GB ≤ 1.05. CONFIRMED = N0 ∧ N1 ∧ N2. Cell-level Wilcoxon reported, informational (24 cells).
+- Caveat stated in advance: NASA RW was used in the earlier stitching paper (stitch-ir with a running resistance); this stage uses single-charge R, absolute bins, and a temperature split that was never run.
+- Procedure fix (2026-11-09, after a crash, before any result or label was seen): the NASA field charges start high (inputs only: raw bins over 3.60–4.05 V finite in 25 % / 6 % of samples at room / 40 °C; one bin all-NaN → HistGB crash). Bins changed to 50 mV over 3.40–4.20 V (the CC range of these charges) for both arms; training columns that are all NaN are dropped. Thresholds unchanged.
+- **Outcome (2026-11-09, local run — 301 samples, 23 cells: 15 room, 8 at 40 °C): NOT CONFIRMED.** N0 PASS (raw-GB S1/S3 2.03: shift present). N1 FAIL: S1 irc-GB / raw-GB 1.065, better in 1/2 (T25 10.42 vs 7.43 worse; T40 8.95 vs 11.07 better), cell Wilcoxon p 0.50. N2 FAIL: S3 1.209.
+  - Post-hoc observation (not a test): the onset resistance barely differs between the NASA groups (median 103 vs 110 mΩ, room vs 40 °C, the hotter cells aged more), whereas on KIT it spans 137 / 109 / 76 / 64 mΩ at 0 / 10 / 25 / 40 °C. The NASA temperature shift is not a polarization shift, so IR compensation has nothing to remove there. A scoped claim ("IR compensation helps when the condition shift is a resistance shift") would need its own pre-registered test on new data; as it stands, the KIT temperature effect is a single-dataset result.
+
+## 25. Aging extrapolation — Stage X (fixed 2026-11-09, before any run of this question)
+- Gap: tree ensembles (the strong GB baseline) cannot predict below the lowest SOH seen in training; a fleet model trained on young cells must estimate older ones. Method under test (**hybrid**): linear backbone on the partial-charge curve (ridge on charge per voltage bin, a linear functional of Q(V), which extrapolates), plus GB on the backbone's training residuals (same features) for the in-range nonlinearity; prediction = ridge + GB residual.
+- Data (5 datasets, inputs never include label proxies):
+  - KIT (§21 K0 samples: operational partial charges, raw features = 9 bins + temperature, current, CC charge; independent check-up labels).
+  - TJU, XJTU, HUST, MIT lab curves (data/curves, Q on a fixed 128-point voltage grid per dataset; label = discharge capacity SOH). To avoid the full-charge proxy, only the middle half of the grid (points 32–96) is used, as 8 bins of 8 points; no other feature. At most 200 cycles per cell (uniform stride, label-free).
+- Split: 5-fold by cell (seeded). τ = pooled median SOH of the dataset. Training uses only training-cell samples with SOH ≥ τ. Test cells are scored separately on EXT (SOH < τ, extrapolation) and INT (SOH ≥ τ). Metric: per-cell RMSE ×100 over the subset, mean over test cells with ≥ 1 sample in the subset, geometric mean over folds.
+- Arms: gb (HistGB, max_iter 300), ridge (median imputer + indicator, scaler, RidgeCV), hybrid (primary); weights 1/(samples per cell).
+- Thresholds (D = 5 datasets): X0 the problem exists: EXT gb / INT gb ≥ 1.5 in ≥ 3/5; X1 EXT hybrid / gb ≤ 0.80 in ≥ 4/5; X2 EXT hybrid / ridge ≤ 1.00 in ≥ 4/5; X3 INT hybrid / gb ≤ 1.10 in ≥ 4/5; X4 INT hybrid / ridge ≤ 0.95 in ≥ 3/5. GO = X0–X4. If X0 fails, the direction stops; if only X4 fails, the claim reduces to "a linear curve model extrapolates" (no hybrid claim).
+- **Outcome (2026-11-09, kernel pinn4soh-extrap-x): NO-GO (X1 fails).** EXT / INT RMSE ×100 (gb, hybrid, ridge): KIT 10.78 / 6.25 / 6.88 and 1.67 / 1.63 / 2.71; TJU 12.48 / 11.45 / 12.20 and 0.47 / 0.48 / 2.06; XJTU 11.80 / 10.84 / 10.33 and 1.23 / 1.22 / 1.56; HUST 7.44 / 6.89 / 8.51 and 0.92 / 0.93 / 1.48; MIT 5.97 / 6.00 / 6.46 and 0.80 / 0.97 / 0.95.
+  - X0 PASS (GB loses 6–27× out of range). X1 FAIL: EXT hybrid/gb KIT 0.58, HUST 0.93, TJU 0.92, XJTU 0.92, MIT 1.00 (only 1/5 ≤ 0.80). X2 PASS (4/5; XJTU 1.05). X3 PASS (4/5; MIT 1.22). X4 PASS (4/5 ≤ 0.95; MIT 1.02).
+  - Defects found after the run (verdict unaffected — the three lab datasets that fail X1 are not TJU): TJU cell ids use the file basename, which repeats across its three sub-datasets (130 files → 77 ids, merged cells); TJU / XJTU contain near-zero SOH labels (min 0.004 / 0.056, measurement glitches) that dominate EXT. Not re-run.
+  - Reading: the hybrid never loses to GB out of range (4/5 better, MIT tie) and matches it in range (except MIT), but the gain is large only on KIT (operational partial charges, −42 %); on clean lab full-curve data it is ~8 %.
+
+## 26. Combined estimator, confirmation on CMU eVTOL — Stage V (fixed 2026-11-10, before the eVTOL data were downloaded)
+- Method (**irc-hybrid**, fixed now from the KIT results): features of one operational charge = CC charge in 50 mV bins of the IR-compensated voltage V − I_cc·R30 (R30 from the same charge: V 30 s into the charge minus the rest voltage before it, over I_cc) + R30 + cell temperature + CC current + CC charge (the K0 irc features); estimator = ridge backbone (median imputer + indicator, scaler, RidgeCV) + HistGB (max_iter 300) on the backbone's training residuals; weights 1/(samples per cell). Comparator = raw-GB (K0 raw features: same bins on the measured voltage + temperature, current, CC charge).
+- Data: CMU eVTOL (Bills et al. 2023, DOI 10.1184/R1/14226830, CC BY 4.0), 22 VTC6 cells (3.0 Ah) with mission cycles (CC-CV charge from the post-mission state, rest, mission discharge) and a C/5 capacity test every ~50 cycles. Label = capacity of the C/5 discharge (∫|I|dt) / 3.0. Input = the last operational charge before the test that is neither directly before nor directly after a capacity-test discharge, ending ≤ 3 days before the test. Bins: 50 mV over 3.40–4.20 V; training columns that are all NaN are dropped (both arms). Extraction details (segment detection) may be fixed after a structure-only look at one cell (no capacities printed) and are recorded before the analysis runs.
+- Splits: SX aging extrapolation (5-fold by cell; τ = pooled median label; training uses samples with SOH ≥ τ; held-out cells scored on SOH < τ); S3 in distribution (5-fold by cell, all samples); SC leave-condition-out over the non-baseline temperature cells (20 °C VAH09/25, 30 °C VAH10, 35 °C VAH30) and charge-rate cells (C/2 VAH06/24, 1.5C VAH16/20): one fold per group, trained on all other cells.
+- Thresholds (irc-hybrid vs raw-GB; metric per-cell RMSE ×100, mean over test cells, geometric mean over folds): V1 (primary) SX ≤ 0.80; V2 S3 ≤ 1.05; V3 SC ≤ 0.90 and better in ≥ 3/5 condition folds. CONFIRMED = V1 ∧ V2; V3 decides whether the condition-robustness claim (temperature / rate) can be made. Informational: raw-hybrid, irc-GB, ridge arms; the same arms on KIT (development data, not confirmation).
+
+## 27. Paper 1: stitching validated on KIT operational charges (fixed 2026-11-10, before any run)
+- Purpose: answer review item 2 (Limitations (vii) outdated) and item 1 (thin real-data evidence) of research_notes/paper1/review_2026-11-10.md. Full pre-registration (samples, estimators thr/current/hist/stitch/stitch-ir/stitch-lin/kscalar, carry reference, splits, statistics over the 60 conditions, thresholds P0/H1/H2/H3/F/R and verdict rule): research_notes/paper1/kit_stitch_prereg.md; code pcdvn/kit_stitch.py. KIT labels were already seen in K0–K2 and X (disclosed).
+- Procedure fix before any run (inputs only): the extraction grid of extract3 (3.40–4.15 V) cut away the low-voltage start of almost every charge, so a 3-cell smoke test found the memory extends the last charge in only 4.4 % of samples (P0 would fail, uninformative). As allowed by the pre-registration, the extraction is re-run once with only the stored grid widened to 2.60–4.19 V (rawcurves/kit_extract.py, kernel pinn4soh-kit-extract4); that run is the primary result. Thresholds unchanged.
+- **Outcome KIT (2026-11-10, extract4 + kernel pinn4soh-kit-stitch, 14 min): VERDICT NULL** (P0 PASS: memory extends the last charge in 81 % of samples, extended fraction 0.067). Ratios = geometric mean over 60 conditions [cluster-bootstrap 95 % CI], wins / 60, sign p.
+  - H1 FAIL: 5-fold stitch / hist 0.973 [0.898, 1.053], 33/60, p 0.52. H2 FAIL: stitch / current 0.927 [0.854, 0.999], 34/60. H3 PASS: stitch / kscalar 0.954. F PASS (low-variability conditions stitch / hist 1.008, no harm). R PASS: leave-temperature-out stitch / hist 0.920 [0.827, 1.004] (stitch-ir / hist 0.839 [0.762, 0.922], 42/60, p 0.003, informational). Leave-rate-out stitch / hist 0.978.
+  - Strata: cyclic 0.956 (26/48), profile 1.045 (7/12). Spearman(window variability, log stitch/hist) −0.05 (p 0.71; expected negative — not supported).
+  - Reading: KIT operational charges are wide (start ≲ 3.4 V, end 4.2 V), so the stitched memory adds ~7 % of the grid beyond the last charge; stitching neither helps nor harms against the 10-charge history. The real-data claim of stitching must be restricted to charges whose windows are narrow / varying (NASA topup).
+- **Outcome NASA v2 (kernel pinn4soh-review-v2; topup 24 cells, training-only grids per fold; ratio of mean RMSE, wins / 24, sign p):** stitch / current 0.708 (20/24, p 0.0015); stitch / hist 0.805 (17/24, p 0.064); stitch-ir / hist 0.810 (19/24, p 0.007); RA (ocv) / current 0.650 (24/24); RA / hist 0.738 (20/24, p 0.0015); but RA / information-matched hist-w+pairs 0.968 (10/24, p 0.54) and RA / pairstat (simple statistics of the same rest pairs) 0.999 (8/24) — the rest-anchored gain comes from the rest-pair information, which simple pair statistics capture equally well. Transductive (group) grids give the same picture (stitch/current 0.730, RA/hist-w+pairs 1.002). Label SD within cells 0.115, mean-predictor RMSE 0.151. Walk (4 cells): nothing significant (all sign p ≥ 0.125).
+
+## 28. Paper 1: stitching on shallow-cycling field data (rwth-home, Figgener et al. 2024) — pre-specified 2026-11-10, before any RWTH operational data was downloaded
+- Full pre-specification: research_notes/paper1/rwth_stitch_prereg.md (amended once after a synthetic smoke test, before any data; disclosed there); structure notes research_notes/paper1/rwth_structure.md; code rawcurves/rwth_extract.py (kernel pinn4soh-rwth-extract), pcdvn/rwth_stitch.py (kernel pinn4soh-rwth-stitch).
+- Labels are not released: capacity = full-power full discharge of each listed field capacity test, computed by a rule fixed in the pre-specification; test windows and their preparatory charges are excluded from all inputs; capacity relative to each system's first test. Primary set LMO/NMC: 11 systems, 29 later tests; LFP (6 systems, 13) secondary.
+- Gates: sufficiency (≥ 6 systems, ≥ 12 samples); informativeness (inputs only: memory extends last-charge coverage by ≥ 20 % of the grid in ≥ 50 % of tests); H1 stitch / hist-w ≤ 0.85 with bootstrap CI upper < 1 and wins in ≥ 2/3 of systems; H2 stitch / current ≤ 0.80; R stitch / hist ≤ 0.95. POSITIVE = H1 ∧ H2 ∧ R; PARTIAL = H1 only; NULL = H1 fails.
+- **Outcome (2026-11-10, kernels pinn4soh-rwth-extract → pinn4soh-rwth-stitch; results/rwth_stitch): NULL.** G0 PASS (P: 10 systems, 25 later tests; L: 5, 10; 6 tests invalid = not full power, 2 dropped by the 7-day recency filter). P0 PASS (share 0.786; last usable charge covers 44 % of the grid on average, memory extension 56 %). H1 FAIL: stitch/hist-w 1.383 [0.606, 3.336], 2/10, sign p 0.11. H2 PASS: stitch/current 0.329 [0.183, 0.569], 10/10, p 0.002. R FAIL: stitch/hist 1.294 [0.641, 2.863], 3/10. Reported: stitch-ir/hist-w-ir 0.835 [0.354, 1.519] 2/9 (does not meet H1 thresholds); stitch/kscalar 0.907; L stitch/current 0.951, stitch/hist-w 2.365.
+- Absolute errors (mean over P systems, pp of first-test capacity): current 55.0, hist 20.5, hist-w 18.3, stitch 28.5, stitch-ir 19.9, kscalar 22.7, stitch-lin 7.8, hist-w-lin 6.3 vs time 3.6, thr 3.6, carry 5.2, no fade (ŷ=1, computed post hoc for scale) 7.1. Labels 0.77–1.02, mean drop 5.9 pp. In 17/25 tests at least one window estimator is off by > 30 pp, in 2/25 all five (e.g. ID 1 2019-07: every window estimator ≈ 0.07–0.11 vs label 0.96). Reading: per-increment charge in the field varies with non-ageing conditions (PV-driven current, pack voltage / n_series, housing temperature, BMS EOC/EOD updates) far more than with 6 pp of fade; not separated. No post-hoc variant tried.
+- Paper: main_v2.tex §8.3 "Field data of home storage systems" + Table 9 (paper/tables/v2_rwth.tex), supplementary S14 Tables S21–S22; abstract, highlights, intro, contributions, limitations (vi), conclusion, data availability updated. Stitching's validated gain is now only relative to the last charge (NASA 0.71, KIT 0.93, field 0.33); against a history average only NASA-IR (exploratory) and simulation.
+- Verifier (2026-11-10, independent): numbers and NULL verdict confirmed, no code bug. Post-hoc data finding: ID 1 from ~2018-04 to 2019-06 sweeps the whole grid with ~1/5 of the usual charge (daily throughput normal, ohmic jump 2–4x) → every window estimator ≈ 0.1 at its 2019-07 test; without ID 1 hist-w still 14.8 pp. ID 7: narrow NMC grid, current-dependent overpotential comparable to grid width (stitch-ir 0.995 vs label 1.022). Text fixes applied: lin maps are one-coefficient (anchored at no change), 0.83 not 0.84, disclosure wording ("before the operational data were downloaded"), conclusion hedged (compare against time trend and no change).

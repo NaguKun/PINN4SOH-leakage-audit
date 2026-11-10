@@ -709,3 +709,257 @@ if __name__ == '__main__' and os.path.isdir('results/stitch_nasa'):
     if os.path.exists('results/stitch_theory/theory.csv'):
         table_stitch_theory()
     print('NASA stitching table written')
+
+
+# ------------------------------------------------------------------ v2 tables for the paper-1 review (2026-11-10)
+# New files only (paper/tables/v2_*.tex); existing tables are not touched. Notes: research_notes/paper1/analysis_v2.md.
+# Run only these:  python -c "import runpy; runpy.run_path('paper/tables.py')['tables_v2']()"
+def _gm(x):
+    import numpy as np
+    return float(np.exp(np.log(np.asarray(x, dtype=float)).mean()))
+
+
+def _gm_ci(x, reps=10000, seed=0):
+    '''Percentile bootstrap (over groups) 95% interval of the geometric-mean ratio.'''
+    import numpy as np
+    lx = np.log(np.asarray(x, dtype=float))
+    rng = np.random.default_rng(seed)
+    b = np.exp(lx[rng.integers(0, len(lx), (reps, len(lx)))].mean(1))
+    return float(np.quantile(b, 0.025)), float(np.quantile(b, 0.975))
+
+
+def _sign_p(wins, n):
+    from scipy.stats import binomtest
+    return float(binomtest(int(wins), int(n), 0.5).pvalue) if n else float('nan')
+
+
+def stitch_group_frame(root=None):
+    '''Group-level unit of the simulated stitching runs (as pre-registered for kstitch, GRAYBOX_NOTES 19): bRMSE (mean
+    battery RMSE over the test batteries), all training batteries labeled, mean over the 3 seeds.'''
+    import glob
+    files = sorted(glob.glob(os.path.join(root, '*.csv'))) if root else stitch_files('*.csv')
+    df = pd.concat([pd.read_csv(f) for f in files if 'svd' not in f])
+    full = df[(df.subset == 'all') & (df.n_labeled == df.groupby('group').n_labeled.transform('max'))]
+    return full.groupby(['scenario', 'group', 'method']).bRMSE.mean().unstack('method')
+
+
+def table_v2_stitch_group():
+    '''Simulated stitching re-aggregated at group level (review item 8). Per scenario, BOTH memories (latest observation
+    and EMA, no per-scenario choice): median group bRMSE (x1e-3) and, against each control, the geometric mean over the
+    16 groups of the per-group ratio, groups won, two-sided sign test over groups (Holm over the table).'''
+    tab = stitch_group_frame()
+    rows, pvals, csv = [], [], []
+    for sc, label in SCEN:
+        if sc not in tab.index.get_level_values(0):
+            continue
+        t = tab.loc[sc]
+        for mem, mname in (('stitch', 'latest'), ('stitch-ema', 'EMA')):
+            cells = [label, mname, f'{1000 * t[mem].median():.2f}']
+            for ref in ('current', 'hist', 'hist5'):
+                r = t[mem] / t[ref]
+                won, n = int((r < 1).sum()), int((r != 1).sum())
+                p = _sign_p(won, n)
+                lo, hi = _gm_ci(r)
+                cells.append((_gm(r), won, len(r)))
+                pvals.append(p)
+                csv.append({'scenario': sc, 'memory': mem, 'ref': ref, 'gm_ratio': _gm(r), 'ci_lo': lo, 'ci_hi': hi,
+                            'median_ratio': float(r.median()), 'wins': won, 'groups': len(r), 'p_sign': p})
+            rows.append(cells)
+    q = iter(holm(pvals))
+    lines = ['% scenario & memory & median group bRMSE x1e-3 & vs current & vs hist & vs hist5: geometric-mean ratio '
+             'over groups (groups won / 16); stars: two-sided sign test over groups, Holm over the table']
+    for i, cells in enumerate(rows):
+        txt = [cells[0] if i % 2 == 0 else '', cells[1], cells[2]]
+        for gm, won, n in cells[3:]:
+            txt.append(f'{gm:.2f}{stars(next(q))} ({won}/{n})')
+        lines.append(' & '.join(txt) + ' \\\\')
+    out = pd.DataFrame(csv)
+    out['p_holm'] = holm(list(out.p_sign))
+    os.makedirs('results/v2', exist_ok=True)
+    out.to_csv('results/v2/stitch_group.csv', index=False)
+    write('v2_stitch_group.tex', '\n'.join(lines) + '\n')
+    return out
+
+
+def table_v2_kscalar():
+    '''Scalar Kalman capacity filter (kscalar, Zheng 2019 / Lai 2021 style: every partial charge -> capacity estimate,
+    scalar KF with a fade trend, GB on current window + filtered capacity) against the stitched estimators, from the
+    kstitch runs (results/kstitch; same simulated charges as results/stitch3). Unit = group (bRMSE, mean over seeds);
+    geometric-mean ratio over the 16 groups (groups where the row estimator beats kscalar); stars: sign test over groups,
+    Holm over the table. kstitch itself was NO-GO overall (GRAYBOX_NOTES 19) and is shown for reference only.'''
+    tab = stitch_group_frame('results/kstitch')
+    rows, pvals, csv = [], [], []
+    ests = [('hist', 'History average (10 charges)'), ('stitch', 'Stitched, latest observation'),
+            ('stitch-ema', 'Stitched, EMA'), ('kstitch', 'Curve-state Kalman (kstitch, NO-GO)')]
+    for sc, label in SCEN:
+        if sc not in tab.index.get_level_values(0):
+            continue
+        t = tab.loc[sc]
+        cells = [label, f'{1000 * t.kscalar.median():.2f}']
+        for m, _ in ests:
+            r = t[m] / t.kscalar
+            won = int((r < 1).sum())
+            p = _sign_p(won, int((r != 1).sum()))
+            lo, hi = _gm_ci(r)
+            cells.append((_gm(r), won, len(r)))
+            pvals.append(p)
+            csv.append({'scenario': sc, 'estimator': m, 'gm_ratio_vs_kscalar': _gm(r), 'ci_lo': lo, 'ci_hi': hi,
+                        'wins': won, 'groups': len(r), 'p_sign': p,
+                        'median_bRMSE': float(t[m].median()), 'median_bRMSE_kscalar': float(t.kscalar.median())})
+        rows.append(cells)
+    q = iter(holm(pvals))
+    lines = ['% scenario & median group bRMSE of kscalar x1e-3 & ratio to kscalar of: ' +
+             ' & '.join(n for _, n in ests) + ' (geometric mean over groups, groups better than kscalar / 16; '
+             'stars: sign test over groups, Holm)']
+    for cells in rows:
+        txt = cells[:2] + [f'{gm:.2f}{stars(next(q))} ({won}/{n})' for gm, won, n in cells[2:]]
+        lines.append(' & '.join(txt) + ' \\\\')
+    out = pd.DataFrame(csv)
+    out['p_holm'] = holm(list(out.p_sign))
+    os.makedirs('results/v2', exist_ok=True)
+    out.to_csv('results/v2/kscalar.csv', index=False)
+    write('v2_kscalar.tex', '\n'.join(lines) + '\n')
+    return out
+
+
+def table_v2_proxy_detrend(root='results/proxy_detrend'):
+    '''Label proxy vs comparators (review item 12), per dataset: median [IQR] over cells of r(grid charge, SOH),
+    r(-cycle index, SOH), r of first differences, r of residuals from a per-cell cubic trend in the cycle index; share
+    of cells where the grid charge correlates more with SOH than the cycle index does (pcdvn/proxy_detrend.py).'''
+    if not os.path.exists(os.path.join(root, 'summary.csv')):
+        root = 'results/proxy_detrend_bench'
+    s = pd.read_csv(os.path.join(root, 'summary.csv'))
+    s['order'] = s.dataset.str.startswith('BatteryLife')
+    lines = ['% dataset & source & cells & r(Q_grid, SOH) & r(-cycle, SOH) & r(dQ, dSOH) first differences & '
+             'r after cubic detrending & share of cells r(Q) > r(cycle); median [q25, q75] over cells']
+    for _, r in s.sort_values(['order', 'dataset']).iterrows():
+        name = r.dataset.replace('BatteryLife ', '').replace('_', '\\_')
+        src = 'BatteryLife' if r.order else 'benchmark'
+        cells = [name, src, str(int(r.cells))]
+        for k in ('r_q', 'r_cyc', 'r_diff', 'r_res'):
+            cells.append(f"{r[k + '_median']:.2f} [{r[k + '_q25']:.2f}, {r[k + '_q75']:.2f}]")
+        cells.append(f'{r.frac_q_gt_cyc:.2f}')
+        lines.append(' & '.join(cells) + ' \\\\')
+    write('v2_proxy_detrend.tex', '\n'.join(lines) + '\n')
+
+
+def table_v2_stitch_nasa(root='results/stitch_nasa_v2', mode='fold'):
+    '''NASA re-analysis (pcdvn/stitch_nasa_v2.py). v2_stitch_nasa.tex: per group, label SD, mean RMSE (x1e-3) over
+    held-out cells of the mean predictor and every estimator, grids from training cells only (mode "fold").
+    v2_stitch_nasa_tests.tex: paired comparisons over cells (ratio of means, wins, sign and Wilcoxon p).
+    v2_stitch_nasa_walk.tex: per-cell RMSE of the 4 walk cells.'''
+    import numpy as np
+    if not os.path.isdir(root):
+        return
+    sfx = '' if mode == 'fold' else f'_{mode}'          # group mode (transductive grids, as in the paper) for attribution
+    lab = pd.read_csv(os.path.join(root, 'labels.csv')).set_index(['group', 'mode'])
+    cols = ['mean', 'thr', 'current', 'hist', 'hist-w', 'hist-w+pairs', 'stitch', 'stitch-ir', 'dqdocv', 'dqdocv-lin',
+            'ocv', 'ocv-lin']
+    names = {'topup': 'Charge to full, 2 A', 'walk': 'Random walk, 0.75--4.5 A'}
+    lines = ['% group & cells & label SD (pooled) x1e-3 & ' + ' & '.join(cols) + ' (mean RMSE x1e-3 over held-out '
+             f'cells; {mode} grids)']
+    tlines = ['% group & comparison & ratio of means & cells won & sign-test p & Wilcoxon p (over held-out cells)']
+    for g in ('topup', 'walk'):
+        f = os.path.join(root, f'{g}_{mode}.csv')
+        if not os.path.exists(f):
+            continue
+        t = pd.read_csv(f).pivot_table(index='cell', columns='method', values='RMSE') * 1000
+        L = lab.loc[(g, mode)]
+        lines.append(f'{names[g]} & {len(t)} & {1000 * L.sd_pooled:.1f} & ' +
+                     ' & '.join(f'{t[c].mean():.1f}' if c in t else '--' for c in cols) + ' \\\\')
+        te = pd.read_csv(os.path.join(root, f'{g}_{mode}_tests.csv'))
+        for _, r in te.iterrows():
+            pw = '--' if not np.isfinite(r.p_wilcoxon) else f'{r.p_wilcoxon:.2g}'
+            tlines.append(f'{names[g]} & {r.a} vs {r.ref} & {r.ratio:.2f} & {int(r.wins)}/{int(r.n)} & '
+                          f'{r.p_sign:.2g} & {pw} \\\\')
+        if g == 'walk':
+            wl = ['% cell & ' + ' & '.join(cols) + ' (RMSE x1e-3)']
+            for c in t.index:
+                wl.append(f'{c} & ' + ' & '.join(f'{t.loc[c, m]:.1f}' if m in t else '--' for m in cols) + ' \\\\')
+            write(f'v2_stitch_nasa_walk{sfx}.tex', '\n'.join(wl) + '\n')
+    write(f'v2_stitch_nasa{sfx}.tex', '\n'.join(lines) + '\n')
+    write(f'v2_stitch_nasa_tests{sfx}.tex', '\n'.join(tlines) + '\n')
+
+
+def table_v2_kit_stitch(root='results/kit_stitch'):
+    """KIT operational charges (pcdvn/kit_stitch.py, pre-registration research_notes/paper1/kit_stitch_prereg.md).
+    v2_kit_stitch.tex: geometric mean over conditions of the per-condition ratio [cluster-bootstrap 95% CI over
+    conditions], conditions where the numerator is better / conditions; stars: two-sided sign test over conditions
+    (uncorrected), per split (S5 5-fold by cell, ST leave-temperature-out, SR leave-rate-out) and stratum.
+    v2_kit_errors.tex: median over the 60 conditions of the mean per-cell RMSE (SOH x100) of every estimator, per split."""
+    if not os.path.isdir(root):
+        return
+    r = pd.read_csv(os.path.join(root, 'ratios.csv'))
+    rows = [('stitch', 'hist', 'all'), ('stitch', 'hist', 'cyclic'), ('stitch', 'hist', 'profile'),
+            ('stitch', 'hist', 'lowvar'), ('stitch', 'current', 'all'), ('stitch', 'kscalar', 'all'),
+            ('stitch-ir', 'hist', 'all'), ('hist', 'current', 'all')]
+    strata = {'all': 'all (60)', 'cyclic': 'cyclic (48)', 'profile': 'profile (12)', 'lowvar': 'least-varying windows (20)'}
+    lines = ['% comparison & conditions & S5 & ST & SR: geometric-mean ratio [95% CI] wins/conditions; stars: sign test']
+    for num, den, st in rows:
+        cells = [f'{num} / {den}', strata[st]]
+        for sp in ('S5', 'ST', 'SR'):
+            x = r[(r.split == sp) & (r.num == num) & (r.den == den) & (r.stratum == st)].iloc[0]
+            cells.append(f'{x.ratio:.2f} [{x.lo:.2f}, {x.hi:.2f}] {int(x.better)}/{int(x.n_cond)}{stars(x.sign_p)}')
+        lines.append(' & '.join(cells) + ' \\\\')
+    write('v2_kit_stitch.tex', '\n'.join(lines) + '\n')
+    c = pd.read_csv(os.path.join(root, 'conditions.csv'))
+    meths = ['mean', 'thr', 'carry', 'current', 'hist', 'kscalar', 'stitch', 'stitch-ir']
+    el = ['% split & ' + ' & '.join(meths) + ' (median over conditions of the mean per-cell RMSE, SOH x100)']
+    for sp, name in (('S5', '5-fold by cell'), ('ST', 'leave-temperature-out'), ('SR', 'leave-rate-out')):
+        t = c[c.split == sp]
+        el.append(name + ' & ' + ' & '.join(f'{t[m].median():.2f}' for m in meths) + ' \\\\')
+    write('v2_kit_errors.tex', '\n'.join(el) + '\n')
+
+
+def tables_v2():
+    table_v2_stitch_group()
+    if os.path.isdir('results/kstitch'):
+        table_v2_kscalar()
+    if os.path.isdir('results/proxy_detrend') or os.path.isdir('results/proxy_detrend_bench'):
+        table_v2_proxy_detrend()
+    table_v2_stitch_nasa()
+    table_v2_stitch_nasa(mode='group')
+    table_v2_kit_stitch()
+    table_v2_rwth()
+    print('v2 tables written')
+
+
+
+def table_v2_rwth(root='results/rwth_stitch'):
+    """Home storage field data (pcdvn/rwth_stitch.py, pre-registration research_notes/paper1/rwth_stitch_prereg.md).
+    v2_rwth.tex: mean over systems of the per-system RMSE (pp of the first-test capacity) per set, with 'no fade'
+    (prediction 1, the scale of the labels; computed here from predictions.csv, not part of the pre-specification).
+    v2_rwth_ratios.tex: the pre-specified ratios (geometric mean over systems [bootstrap CI], wins, sign test).
+    v2_rwth_systems.tex: per-system RMSE."""
+    if not os.path.isdir(root):
+        return
+    s = pd.read_csv(os.path.join(root, 'systems_rmse.csv'))
+    p = pd.read_csv(os.path.join(root, 'predictions.csv'))
+    nf = p.assign(e=(1 - p.y) ** 2).groupby(['set', 'sid']).e.mean().pow(0.5).mul(100).rename('rmse').reset_index()
+    s = pd.concat([s, nf.assign(method='nofade')])
+    w = s.pivot_table(index=['set', 'sid'], columns='method', values='rmse')
+    n = p.groupby(['set', 'sid']).size()
+    meths = ['nofade', 'carry', 'time', 'thr', 'current', 'hist', 'hist-w', 'stitch', 'stitch-ir', 'kscalar',
+             'stitch-lin', 'hist-w-lin']
+    names = {'P': 'LMO/NMC (primary)', 'L': 'LFP (secondary)'}
+    lines = ['% set & systems & tests & ' + ' & '.join(meths) + ' (mean over systems of per-system RMSE, pp)']
+    for st in ('P', 'L'):
+        t = w.loc[st]
+        lines.append(f'{names[st]} & {len(t)} & {int(n.loc[st].sum())} & '
+                     + ' & '.join(f'{t[m].mean():.1f}' for m in meths) + ' \\\\')
+    write('v2_rwth.tex', '\n'.join(lines) + '\n')
+    sl = ['% set & system & tests & ' + ' & '.join(meths)]
+    for (st, sid), r in w.iterrows():
+        sl.append(f'{st} & {sid} & {int(n.loc[(st, sid)])} & '
+                  + ' & '.join('--' if pd.isna(r[m]) else f'{r[m]:.1f}' for m in meths) + ' \\\\')
+    write('v2_rwth_systems.tex', '\n'.join(sl) + '\n')
+    r = pd.read_csv(os.path.join(root, 'ratios.csv'))
+    rl = ['% set & comparison & systems & tests & ratio [95% CI] & wins & sign p & Wilcoxon p']
+    for _, x in r.iterrows():
+        rl.append(f'{x.set} & {x.num} / {x.den} & {int(x.n_sys)} & {int(x.n_samples)} & {x.ratio:.2f} '
+                  f'[{x.lo:.2f}, {x.hi:.2f}] & {int(x.better)}/{int(x.n_sys)} & {x.sign_p:.3f} & {x.wilcoxon_p:.3f} \\\\')
+    write('v2_rwth_ratios.tex', '\n'.join(rl) + '\n')
+
+
+if __name__ == '__main__':
+    tables_v2()
