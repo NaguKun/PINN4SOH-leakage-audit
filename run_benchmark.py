@@ -25,6 +25,14 @@ PROTOCOLS = {
     'P4': ('global', 'dual'),
     'P5': ('per_battery', 'train'),
 }
+# Per-dataset hyperparameters of the original scripts (main_XJTU.py, main_TJU.py, main_HUST.py, main_MIT.py),
+# for the options that main_graybox.py shares with them; selected with --orig_hp (default off)
+ORIG_HP = {
+    'XJTU': ['--batch_size', '256', '--early_stop', '20', '--lr_F', '0.001', '--alpha', '0.7', '--beta', '0.2'],
+    'TJU': ['--batch_size', '512', '--early_stop', '20', '--lr_F', '0.001', '--alpha', '1', '--beta', '0.05'],
+    'HUST': ['--batch_size', '512', '--early_stop', '20', '--lr_F', '0.0005', '--alpha', '0.5', '--beta', '0.2'],
+    'MIT': ['--batch_size', '512', '--early_stop', '10', '--lr_F', '0.001', '--alpha', '1', '--beta', '0.02'],
+}
 XJTU_BATCHES = ['2C', '3C', 'R2.5', 'R3', 'RW', 'satellite']
 TJU_BATCHES = ['0', '1', '2']
 
@@ -46,6 +54,8 @@ def jobs(args):
                 '--cycle_norm', cycle_norm, '--feature_norm', feature_norm, '--save_folder', args.save_folder]
         if batch is not None:
             base += ['--batch', batch]
+        if args.orig_hp:
+            base += ORIG_HP[data]
         if args.split_seeds:
             # one job per seed, so a single (group, protocol) still uses every worker
             for seed in range(args.seed_offset, args.seed_offset + args.experiments):
@@ -81,6 +91,7 @@ def main():
     parser.add_argument('--batches', nargs='+', default=None, help='restrict XJTU/TJU to these batches')
     parser.add_argument('--seed_offset', type=int, default=0, help='first seed; experiments use seeds offset..offset+n-1')
     parser.add_argument('--split_seeds', action='store_true', help='one job per seed (parallel within a group)')
+    parser.add_argument('--orig_hp', action='store_true', help='per-dataset hyperparameters of the original scripts')
     parser.add_argument('--workers', type=int, default=os.cpu_count())
     parser.add_argument('--save_folder', type=str, default='results/benchmark')
     # unknown arguments are passed to main_graybox.py, e.g. --epochs 2 for a smoke test

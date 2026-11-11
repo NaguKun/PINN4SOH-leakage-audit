@@ -8,6 +8,8 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage[numbers]{natbib}
 \usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
 \captionsetup{font=small,labelfont=bf}
 \renewcommand{\thetable}{S\arabic{table}}
 \renewcommand{\thefigure}{S\arabic{figure}}
@@ -16,11 +18,12 @@
 \makeatother
 \newcommand{\pending}[1]{\textcolor{red}{[pending: #1]}}
 \newcommand{\vtworows}[3]{\IfFileExists{tables/#1}{\def\vtwonext{\rows{tables/#1}}}{\def\vtwonext{\multicolumn{#2}{c}{\pending{#3}}\\}}}
-\title{Supplementary material for\\``The charge is the label: stitching partial charges for leak-free battery health estimation''}
+\title{Supplementary material for\\``When the full charge is the label: a leakage audit and a leak-free evaluation of battery health estimation from partial charges''}
 \date{}
 \begin{document}
 \maketitle
-% Version 2. Sections S1--S6 hold the audit details moved out of the main text; S7--S11 the label-proxy, pretraining and stitching details.
+% Version 2. Sections S1--S6 hold the audit details moved out of the main text; S7--S11 the label-proxy, pretraining and stitching details;
+% S12--S15 the real-data evaluations; S16 the algorithm and variants of the stitched memory (moved from main-text Section 7); S17 the PINN benchmark with the original hyperparameters.
 \section*{S1. Normalization variants}
 The main text compares P0 (whole-life per-battery scaling of cycle index and features), P1 (cycle index scaled by a training constant) and P2 (cycle index as in P1, features scaled with training-set statistics). Two causal battery-relative variants separate the two roles of per-battery scaling. \textbf{P3}: cycle index as in P1; each feature is replaced by its change from the battery's own baseline, $2(z_k - b_k)/(z^{\mathrm{tr}}_{\max} - z^{\mathrm{tr}}_{\min})$, where $b_k$ is the mean of the battery's first $\min(k, 10)$ cycles and the scale comes from the training batteries; cycle $k$ uses no later cycle. \textbf{P4}: the P2 features (absolute level) concatenated with the P3 features (change relative to the battery's start), 32 features in total.
 
@@ -309,7 +312,7 @@ Estimator & 1 & 2 & 4 & 8 & all \\
 \end{table}
 
 \section*{S9. Stitching in the simulated scenarios: details}
-\paragraph{Per group.} Table~\ref{tab:stitchgroups} gives the random-window scenario per group, including both memory types. The largest gains appear on TJU, the Stanford datasets and HUST (errors 56--69\% below the current window) and the smallest on MIT and XJTU-2C (23\% and 35\%). We do not have a single explanation for this spread: the within-cell strength of the proxy is lowest on MIT, consistent with its small gain, but HUST gains strongly despite a lower correlation than XJTU; how often windows revisit the informative part of the curve and how fast cells age between visits likely matter as well. Under sensor noise the latest-observation memory beats the history average in 11 of 16 groups and the EMA memory in 13 of 16, but on clean data the EMA memory lags behind ageing; the better memory type depends on the group.
+\paragraph{Per group.} Table~\ref{tab:stitchgroups} gives the random-window scenario per group, including both memory types. The largest gains appear on TJU, the Stanford datasets and HUST (errors 56--69\% below the current window) and the smallest on MIT and XJTU-2C (23\% and 35\%). We do not have a single explanation for this spread: the within-cell strength of the proxy is lowest on MIT, consistent with its small gain, but HUST gains strongly despite a lower correlation than XJTU; how often windows revisit the informative part of the curve and how fast cells age between visits likely matter as well. Under sensor noise the latest-observation memory beats the history average in 11 of 16 groups and the EMA memory in 13 of 16, but on clean data the EMA memory lags behind ageing; the better memory type depends on the group. Development order: the EMA memory and the last-five-windows control (hist5) were added after the first result in the sensor-noise scenario; the latest-observation memory, the current-window control and the history average were specified before it.
 \begin{table}[t]
 \centering
 \caption{Random-window scenario per group: RMSE ($\times10^{-3}$, mean over 3 seeds, all training batteries labeled). Bold: lowest among the gradient-boosting estimators.}
@@ -366,6 +369,27 @@ Scenario & Age (cycles) & Fade ($10^{-4}$/cycle) & Bias (\%) & $f\!\times\!A$ (\
 \label{fig:stitchtheory}
 \end{figure}
 
+\paragraph{Scalar Kalman-filter baseline (moved from the main text).} Kalman-filter methods track capacity as a scalar state updated by per-charge capacity estimates. In the baseline \emph{kscalar}, each simulated partial charge is turned into a capacity estimate by dividing its charge by the window's share of a nominal fresh-cell curve, and a scalar Kalman filter with a fade trend, its noise parameters fitted by the innovation likelihood of unlabeled training charges, fuses these estimates; gradient boosting maps the filtered capacity and the current window to SOH. The stitched memory beats it in every scenario (Table~\ref{tab:kscalar}; ratio 0.54--0.77, 14--16 of 16 groups, all significant). It is, however, a weak baseline: the 10-charge history average is also better than it in every scenario (0.77--0.92, 11--15 groups), significantly so in two (Holm), because reducing each window to one capacity estimate discards the shape information that the window features keep. A Kalman filter over the binned curve has a nominally lower error than the stitched memory in every scenario (0.53--0.69 relative to kscalar) but missed its preset criteria (Section~S11).
+
+\begin{table}[t]
+\centering
+\caption{The stitched memory and other estimators against a scalar Kalman filter on per-charge capacity estimates (kscalar), simulated scenarios, 16 groups, 3 seeds. kscalar: median RMSE ($\times10^{-3}$) over groups. Other columns: geometric mean over groups of the per-group ratio to kscalar, groups better than kscalar in brackets; $^{*}p<0.05$, $^{**}p<0.01$ (sign test over groups, Holm-corrected). The curve-state Kalman filter is nominally lower in error than the stitched memory in every scenario but missed its preset criteria (Section~S11).}
+\label{tab:kscalar}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+% columns of tables/v2_kscalar.tex: scenario & kscalar median & hist & stitch latest & stitch EMA & kstitch (ratios to kscalar)
+\vtworows{v2_kscalar.tex}{6}{rows of tables/v2\_kscalar.tex}
+\begin{tabular}{lccccc}
+\toprule
+ & kscalar & \multicolumn{4}{c}{Ratio to kscalar} \\
+\cmidrule(lr){3-6}
+Scenario & error & hist & stitch, latest & stitch, EMA & curve-state Kalman \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
 \paragraph{Pooled battery-level ratios.} The previous version of this study pooled test batteries and seeds across groups; Table~\ref{tab:stitchpooled} keeps those figures for reference. Because the ratio of pooled means is dominated by the groups with the largest errors and the Wilcoxon test treats batteries $\times$ seeds of all groups as independent, the main text reports group-level geometric means and sign tests instead. In this table the sensor-noise row uses the EMA memory, which was chosen for that scenario after seeing the results.
 
 \begin{table}[t]
@@ -403,12 +427,33 @@ Data & Window & $N$ & partial & filter & checks & selected & ratio \\
 \section*{S11. A Kalman filter over the binned curve}
 The scalar Kalman-filter baseline of the main text (\emph{kscalar}) tracks one capacity. We also tested a filter whose state is the 16-bin charge curve with a per-bin fade rate, in which every partial charge is a window-limited observation with a per-charge gain error and increment noise, its five noise parameters fitted by the innovation likelihood of unlabeled training charges, and gradient boosting mapping the filtered bins to SOH. Its success criteria were fixed before any run. In the sensor-noise scenario this curve-state filter (not the stitched memory of the main text) beats the scalar filter clearly (geometric-mean ratio over groups 0.69, better in 16 of 16 groups) and the history average on average (0.85), but it beats both the latest-observation memory and the history average in the same group in only 9 of 16 groups, below the preset 12; on clean data it is 3--7\% better than the stitched memory (ratios 0.93--0.97), and its conformal intervals reach the target coverage band in only 8 of 16 groups. Most likelihood fits stopped at the iteration limit (189 of 240), so these figures are approximate. We therefore do not propose it, although its error is nominally lower than that of the stitched memory in every scenario (0.53--0.69 relative to the scalar filter, against 0.54--0.77 for the memory); it shows that a curve state carries more than a scalar capacity, but not that filtering beats the simple memory under noise.
 
-\section*{S12. NASA re-analysis: paired tests and per-cell errors}
-Table~\ref{tab:nasatests} gives the paired comparisons over held-out cells behind Table~7 of the main text (voltage grids from training cells only), and Table~\ref{tab:nasawalk} the per-cell errors of the four random-walk cells. With four cells the smallest attainable sign-test and Wilcoxon $p$ is 0.125, and no comparison on these cells is significant. The plain and IR memories were first run with voltage grids set from all cells of a group (label-free but transductive); repeating every estimator with those grids gives the same picture: plain stitch/current 0.73 (20 of 24 cells), RA/hist-w+pairs 1.00 (8 of 24 cells). pairstat denotes the aggregates of the rest pairs with the last charge, without the history average.
+\section*{S12. NASA re-analysis: rest-anchored increments, all estimators, paired tests and per-cell errors}
+\paragraph{Rest-anchored increments (moved from the main text).} Every random-walk step in these data, charging or discharging, is followed by a rest, so the voltages at the end of the rests before and after a step bracket a known transfer of charge with no current flowing at either end. This is the classical idea of counting charge between two identified states, applied to many short steps: we deconvolve the 1,000 most recent rest pairs before each reference into a charge density per voltage bin by non-negative least squares with a small smoothness penalty, and use the density and its integral in place of the stitched memory (RA). For the charges to full RA reaches 32.8 $\times10^{-3}$, 35\% below the last charge (0.65, 24 of 24 cells, $p<10^{-6}$) and 26\% below the history average (0.74, 20 of 24 cells, $p=0.0015$), but not significantly below the plain or IR memory (0.92 and 0.91, $p\ge0.15$). RA, however, uses more data than these controls: the 1,000 pairs include discharge steps and span far more than ten charges. The history average over the same time span (\emph{hist-w}) closes part of the gap (RA/hist-w 0.79, 18 of 24 cells); adding plain aggregates of the same pairs, such as their count, mean charge and mean rest-voltage change (\emph{hist-w+pairs}, every input of RA without the deconvolution), closes it (0.97, 10 of 24 cells, $p=0.54$), and so do the pair aggregates with the last charge alone (pairstat; 1.00, 8 of 24 cells). Classic coulomb counting between rests through a label-free open-circuit-voltage curve of the training cells ($\Delta Q/\Delta\mathrm{OCV}$) is weaker (43.3; RA/$\Delta Q/\Delta$OCV 0.76, 18 of 24 cells). The rests are typically shorter than one second (median 0.2--0.8~s), so they are current-free rather than equilibrium voltages. On the four random-walk cells only the estimators with a long time span (hist-w with or without the pair aggregates, $\Delta Q/\Delta$OCV, RA) improve on the last charge (Table~\ref{tab:nasawalk}); with four cells no difference can be tested.
+
+\paragraph{Tables.} Table~\ref{tab:nasafull} gives the errors of every estimator, Table~\ref{tab:nasatests} the paired comparisons over held-out cells behind Table~7 of the main text (voltage grids from training cells only), and Table~\ref{tab:nasawalk} the per-cell errors of the four random-walk cells. With four cells the smallest attainable sign-test and Wilcoxon $p$ is 0.125, and no comparison on these cells is significant. The plain and IR memories were first run with voltage grids set from all cells of a group (label-free but transductive); repeating every estimator with those grids gives the same picture: plain stitch/current 0.73 (20 of 24 cells), RA/hist-w+pairs 1.00 (8 of 24 cells). The two-coefficient maps (stitch-lin, $\Delta Q/\Delta$OCV-lin, RA-lin) are undefined at references before the memory or the rest pairs cover the grid, in 16 of the 24 charge-to-full cells (about 3\% of all references); their errors are over the defined references.
 
 \begin{table}[t]
 \centering
-\caption{NASA randomized battery usage, paired comparisons over held-out cells: ratio of mean RMSE, cells in which the first estimator is better, two-sided sign test and Wilcoxon signed-rank $p$.}
+\caption{NASA randomized battery usage, all estimators (leave-one-cell-out; voltage grids and the open-circuit-voltage map set from the training cells of each fold): mean over held-out cells of the RMSE ($\times10^{-3}$). Columns as in Table~7 of the main text, plus coulomb counting between rests through an open-circuit-voltage curve ($\Delta Q/\Delta$OCV, as input to gradient boosting and alone with two coefficients, lin) and the two-coefficient map of RA (RA-lin). stitch-lin: two-coefficient map of the stitched total.}
+\label{tab:nasafull}
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+% columns of tables/v2_stitch_nasa_full.tex: group & cells & label SD & mean & thr & current & hist & hist-w & hist-w+pairs & stitch & stitch-ir & stitch-lin & dqdocv & dqdocv-lin & ocv & ocv-lin
+\vtworows{v2_stitch_nasa_full.tex}{16}{rows of tables/v2\_stitch\_nasa\_full.tex}
+\begin{tabular}{lccccccccccccccc}
+\toprule
+ & & \multicolumn{2}{c}{Label} & \multicolumn{12}{c}{Error} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-16}
+Charges & Cells & SD & mean & thr & current & hist & hist-w & +pairs & plain & IR & stitch-lin & $\Delta Q/\Delta$OCV & lin & RA & RA-lin \\
+\midrule
+\vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{NASA randomized battery usage, paired comparisons over held-out cells: ratio of mean RMSE, cells in which the first estimator is better, two-sided sign test and Wilcoxon signed-rank $p$. ocv: rest-anchored increments (RA); pairstat: the aggregates of the rest pairs with the last charge, without the history average.}
 \label{tab:nasatests}
 \footnotesize
 \vtworows{v2_stitch_nasa_tests.tex}{6}{rows of tables/v2\_stitch\_nasa\_tests.tex}
@@ -423,15 +468,15 @@ Charges & Comparison & Ratio & Cells & Sign $p$ & Wilcoxon $p$ \\
 
 \begin{table}[t]
 \centering
-\caption{NASA random-walk cells (charges at 0.75--4.5~A): RMSE ($\times10^{-3}$) per held-out cell; columns as in Table~7 of the main text.}
+\caption{NASA random-walk cells (charges at 0.75--4.5~A): RMSE ($\times10^{-3}$) per held-out cell; columns as in Table~\ref{tab:nasafull}.}
 \label{tab:nasawalk}
 \scriptsize
 \setlength{\tabcolsep}{2pt}
-% columns of tables/v2_stitch_nasa_walk.tex: cell & mean & thr & current & hist & hist-w & hist-w+pairs & stitch & stitch-ir & dqdocv & dqdocv-lin & ocv & ocv-lin
-\vtworows{v2_stitch_nasa_walk.tex}{13}{rows of tables/v2\_stitch\_nasa\_walk.tex}
-\begin{tabular}{lcccccccccccc}
+% columns of tables/v2_stitch_nasa_walk.tex: cell & mean & thr & current & hist & hist-w & hist-w+pairs & stitch & stitch-ir & stitch-lin & dqdocv & dqdocv-lin & ocv & ocv-lin
+\vtworows{v2_stitch_nasa_walk.tex}{14}{rows of tables/v2\_stitch\_nasa\_walk.tex}
+\begin{tabular}{lccccccccccccc}
 \toprule
-Cell & mean & thr & current & hist & hist-w & +pairs & plain & IR & $\Delta Q/\Delta$OCV & lin & RA & RA-lin \\
+Cell & mean & thr & current & hist & hist-w & +pairs & plain & IR & stitch-lin & $\Delta Q/\Delta$OCV & lin & RA & RA-lin \\
 \midrule
 \vtwonext
 \bottomrule
@@ -439,7 +484,7 @@ Cell & mean & thr & current & hist & hist-w & +pairs & plain & IR & $\Delta Q/\D
 \end{table}
 
 \section*{S13. KIT operational charges: errors per estimator}
-Table~\ref{tab:kiterr} gives the absolute errors behind Table~8 of the main text. Carry: the previous check-up capacity carried forward (uses a label); mean: the training mean SOH. The two-coefficient map of the stitched total is defined only in the 20 conditions in which the memory covers the whole grid, where it is 4.4 times worse than the last charge (5-fold by cell). Protocol (fixed before the run), code and outputs: \texttt{research\_notes/paper1/kit\_stitch\_prereg.md}, \texttt{pcdvn/kit\_stitch.py}, \texttt{results/kit\_stitch}.
+Table~\ref{tab:kiterr} gives the absolute errors behind Table~8 of the main text. Carry: the previous check-up capacity carried forward (uses a label); mean: the training mean SOH. The two-coefficient map of the stitched total is defined only in the 59 of 177 cells (20 conditions) in which the memory covers the whole grid, where it is 4.4 times worse than the last charge (5-fold by cell; geometric mean over the 20 conditions, better in 0 of 20; 2.6 in leave-temperature-out and 2.2 in leave-rate-out). Protocol (fixed before the run), code and outputs: \texttt{research\_notes/paper1/kit\_stitch\_prereg.md}, \texttt{pcdvn/kit\_stitch.py}, \texttt{results/kit\_stitch}.
 
 \begin{table}[t]
 \centering
@@ -458,7 +503,7 @@ Split & mean & thr & carry & current & hist & kscalar & stitch & stitch-IR \\
 \end{table}
 
 \section*{S14. Home storage field data: ratios and per-system errors}
-Table~\ref{tab:rwthratios} gives every pre-specified and reported ratio behind Section~8.3 of the main text, Table~\ref{tab:rwthsys} the per-system errors. Labels: charge of the full-power discharge of each capacity test listed by \citet{figgener2024home}, relative to the system's first valid test; a test is invalid if the median discharge current is below 0.10 of the nominal capacity per hour (six tests). P: LMO/NMC systems (primary); L: LFP systems (reported, not gated). Protocol (fixed before the operational data were downloaded, apart from the test start times and the first rows of one file, and amended once before they were downloaded), code and outputs: \texttt{research\_notes/paper1/rwth\_stitch\_prereg.md}, \texttt{rawcurves/rwth\_extract.py}, \texttt{pcdvn/rwth\_stitch.py}, \texttt{results/rwth\_stitch}.
+Table~\ref{tab:rwthratios} gives every pre-specified and reported ratio behind Section~8.3 of the main text, Table~\ref{tab:rwthsys} the per-system errors. \emph{A non-ageing anomaly} (post hoc, not part of the protocol): from about April 2018 to June 2019 the charges of one system swept the whole grid with a fifth of their usual charge while its daily throughput stayed normal and its ohmic voltage jump rose two- to fourfold, so every window estimator of that system read about 0.1 at its 2019 test (label 0.96); without this system the pooled history average (hist-w) still errs by 15 points. Labels: charge of the full-power discharge of each capacity test listed by \citet{figgener2024home}, relative to the system's first valid test; a test is invalid if the median discharge current is below 0.10 of the nominal capacity per hour (six tests). Seven tests were excluded, six because their discharge was not at full power and two (one of them also invalid) because no usable operational charge preceded them within a week; one primary system has no later valid test after its reference. P: LMO/NMC systems (primary); L: LFP systems (reported, not gated). Protocol (fixed before the operational data were downloaded, apart from the test start times and the first rows of one file, and amended once before they were downloaded), code and outputs: \texttt{research\_notes/paper1/rwth\_stitch\_prereg.md}, \texttt{rawcurves/rwth\_extract.py}, \texttt{pcdvn/rwth\_stitch.py}, \texttt{results/rwth\_stitch}.
 
 \begin{table}[t]
 \centering
@@ -488,6 +533,60 @@ Set & Comparison & Systems & Tests & Ratio [95\% CI] & Better & Sign $p$ & Wilco
 Set & System & Tests & no fade & carry & time & thr & current & hist & hist-w & stitch & IR & kscalar & stitch-lin & hist-w-lin \\
 \midrule
 \vtwonext
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S15. Self-calibrating stitching}
+Because the field errors could be driven by the conditions of each charge, we designed this label-free correction after seeing the field results of Section~8.3; its criteria were fixed before its field run. Overlapping partial charges recorded within seven days at different currents or temperatures must hold the same charge between the same corrected voltages, so a per-system correction of the voltage axis can be fitted without labels by minimizing their mismatch, causally and shrunk towards the ohmic-drop axis; memory, history controls and references are then built on the corrected axis. It removes the worst current-driven errors (median error of the stitched memory per test from 16.3 to 6.2 percentage points), but level shifts that do not depend on current or temperature, such as the anomaly of Section~S14, remain. On the development data it changed nothing, because the KIT cells and the NASA charges to full are charged at one current and the fit falls back to the ohmic-drop axis.
+Design and criteria: \texttt{research\_notes/paper1/selfcal\_prereg.md} (written after the field results of Section~8.3 had been seen, before the self-calibrated estimators were run on the field data); code \texttt{pcdvn/selfcal.py}, \texttt{pcdvn/rwth\_selfcal.py}, \texttt{pcdvn/nasa\_selfcal.py}, \texttt{pcdvn/kit\_selfcal.py}. Per battery the voltage axis is corrected as $U=V-x(a+b|x|)e^{k(25-T)}$; $(a,b,k)$ minimize a robust loss of the log ratio of the charge between the same two corrected voltages over pairs of overlapping charges (each charge with up to 20 earlier ones within 7 days, pair set fixed), refitted every 50 charges on the last 300 within 90 days and shrunk towards the ohmic-drop axis; without variation of current or temperature the fit is skipped and $U$ is the ohmic-drop axis. A synthetic test recovers $(a,b,k)=(0.12,0.08,0.03)$ as $(0.13,0.07,0.03)$.
+\emph{Development.} KIT: the fit was skipped in 168 of 177 cells (one charge current per cell); stitch-sc/hist-sc 1.00 [0.93, 1.08]. NASA charges to full (all at 2~A): stitch-sc equals stitch-IR (36.1 versus 35.9 $\times10^{-3}$). NASA RW9--RW12 (varying current): the fitted correction stays at the ohmic prior and the held-out pair mismatch falls by only 0.2--2.2\%, because charges at the same current already disagree by a factor of about two (dynamic polarization over sub-second rests); stitch-sc 71.2 versus 73.4 for the plain memory and 70.3 for hist.
+\emph{Field data} (10 LMO/NMC systems, 25 tests; mean per-system RMSE in percentage points): stitch 28.5, stitch-IR 19.9, stitch-sc 17.3; hist-w 18.3, hist-w-sc 16.2; one-coefficient maps 6.7 (stitch-sc) and 6.2 (hist-w-sc); time 3.6, thr 3.6, carry 5.2, no fade 7.1. Criteria: inputs-only mismatch check met (11 of 11 systems, median 0.83 relative to the ohmic-drop axis; 6 of 6 LFP systems); stitch-sc/hist-w-sc 0.81 [0.47, 1.17], 5 of 10 (required $\le0.85$, interval below one, $\ge7$ wins): fail; stitch-sc/stitch 0.63 [0.30, 1.19], 6 of 10: fail; stitch-sc/time 3.63 [1.30, 9.77], 2 of 10: fail. Exploratory: stitch-sc/stitch-IR 0.81 [0.69, 0.94], 6 of 9 systems. In 11 of 25 tests a corrected window estimator is still off by more than 30 points; without the system with the 2018--2019 anomaly stitch-sc errs by 13.4 against 3.8 for the time trend. LFP: stitch-sc/hist-w-sc 1.52, stitch-sc/time 24.3.
+
+\section*{S16. The stitched memory: algorithm, cost, variants and staleness}
+This section holds the details of main-text Section~7 that do not change its conclusions.
+
+\paragraph{Algorithm and cost.} Algorithm~\ref{alg:stitch} gives the causal update and query of the memory. An update touches each increment once, $O(G)$ operations per charge, and the state is $2G$ numbers per battery ($G=127$ for the 128-point grids of main-text Section~5). No label, no other battery and no future charge is needed online, so the memory can run inside a battery management system, with the trained map applied on the device or in the cloud. Ages can be counted in charges, cycles or hours.
+
+\begin{algorithm}[t]
+\caption{Causal update and query of the stitched memory for one battery ($G$ voltage increments, bins $b$). EMA variant: $m_j \gets 0.7\,m_j + 0.3\,\Delta Q_j$ in line 5.}
+\label{alg:stitch}
+\small
+\begin{algorithmic}[1]
+\State $m_j, a_j \gets$ undefined, $j = 1,\dots,G$ \Comment{$2G$ numbers}
+\Procedure{Update}{partial charge $(V, Q)$}
+  \State $\Delta Q_j \gets$ charge in increment $j$ (on $V$ or $V-IR$)
+  \For{$j = 1, \dots, G$}
+    \If{$j$ inside the window} $m_j \gets \Delta Q_j$, \ $a_j \gets 0$
+    \ElsIf{$a_j$ defined} $a_j \gets a_j + 1$
+    \EndIf
+  \EndFor
+\EndProcedure
+\Procedure{Query}{}
+  \State $c_b \gets \sum_{j \in b} m_j$, \ $\bar a_b \gets \max_{j \in b} a_j$
+  \State $S \gets \sum_j m_j$ \Comment{missing if undefined}
+  \State \Return $\mathrm{GB}(c, \bar a, S, \text{window}, t)$ or $\alpha + \beta S$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Variants.} The memory and the ages are aggregated into 16 voltage bins; a bin's age is that of its oldest increment. For noisy data the memory can hold an exponential moving average of each increment's observations with weight 0.3 on the newest (\emph{stitch-EMA}). The voltage of a charge at current $I$ is shifted by the ohmic drop $IR$, so charges at different currents, or of a cell whose resistance grows, place the same increment at different voltages; the memory can therefore be kept on the corrected axis $V-IR$, with $R$ estimated causally from the voltage jump at the start of a charge (\emph{stitch-IR}; on the NASA cells the running median over the previous 200 charges, which rises from about 0.08 to 0.13~$\Omega$ over life); the algorithm is unchanged. The two-coefficient map $\alpha+\beta S$ of the stitched total (\emph{stitch-lin}) is accurate in simulation but fails on the NASA, KIT and home storage data (main-text Section~8).
+
+\paragraph{Staleness as a design rule.} An increment last seen $a$ cycles ago carries the battery's charge of $a$ cycles ago. With a local fade rate $f$ the stitched charge is therefore biased upward on the scale of $f$ times the charge-weighted memory age $A$. In the simulation the measured bias is 2--3 times smaller than $fA$ by median ratio but larger when every charge ends at the top of the grid (Section~S9), so $fA$ is an approximate scale for choosing how old a memory may become, not a bound.
+
+\section*{S17. The PINN benchmark with the original per-dataset hyperparameters}
+The PINN runs of main-text Table~2 use one shared configuration and unfixed seeds. We repeated P0, P1 and P2 in all 11 groups with the per-dataset hyperparameters in the defaults of the original scripts (\texttt{main\_XJTU/TJU/HUST/MIT.py}: batch size 256, 512, 512, 512; early stopping after 20, 20, 20, 10 epochs; learning rate of $F$ $10^{-3}$, $10^{-3}$, $5\cdot10^{-4}$, $10^{-3}$; $\alpha$ 0.7, 1, 0.5, 1; $\beta$ 0.2, 0.05, 0.2, 0.02; the XJTU values equal our shared configuration) and seeds 0--9 in every protocol (Table~\ref{tab:protocolorig}). The criteria were fixed before the runs: the leak result holds if the sign of $\log(\mathrm{P1}/\mathrm{P0})$ agrees with the main run in at least 9 of 11 groups and the cycle-index-only probe (main-text Table~1, which does not depend on the PINN) matches or beats the new P0 PINN in at least 5. Both hold: 9 of 11, and 6 of 11, the same six groups as in the main text; the probe misses on HUST (10.43 vs.\ 9.88 $\times10^{-3}$) and XJTU-3C (13.20 vs.\ 13.12). The two disagreements in the sign of P1/P0 are ties in both runs (XJTU-2C 0.98 vs.\ 1.02, MIT 0.995 vs.\ 1.000). The direction of P2/P0 agrees in 10 of 11 groups; the exception, XJTU-RW (1.06 vs.\ 0.99), differs from one by less than 6\% in both runs. P2/P0 ranges from 0.38 to 1.96 (main text 0.38--2.02), the Spearman correlation of the log ratios with the main run is 0.98, and P2 differs significantly from P0 after Holm correction in 7 of 11 groups, as in the main run, with XJTU-3C in place of XJTU-satellite. The P0 errors are higher than in the main run in 9 of 11 groups, by up to 12.5\% (TJU-0). Protocol, code and outputs: \texttt{research\_notes/paper1/p0\_orighp\_prereg.md}, \texttt{run\_benchmark.py --orig\_hp}, \texttt{results\ analysis/p0\_orighp.py}, \texttt{results/p0\_orighp}.
+
+\begin{table}[h]
+\centering
+\caption{Test RMSE ($\times 10^{-3}$, mean $\pm$ std over seeds 0--9) of the original PINN with the original per-dataset hyperparameters. $^{*}p<0.05$, $^{**}p<0.01$ versus P0 (Mann--Whitney, Holm-corrected over groups).}
+\label{tab:protocolorig}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Group & P0 (original) & P1 & P2 & P2 / P0 \\
+\midrule
+\rows{tables/v2_protocol_orighp.tex}
 \bottomrule
 \end{tabular}
 \end{table}

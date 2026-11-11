@@ -845,7 +845,8 @@ def table_v2_proxy_detrend(root='results/proxy_detrend'):
 
 def table_v2_stitch_nasa(root='results/stitch_nasa_v2', mode='fold'):
     '''NASA re-analysis (pcdvn/stitch_nasa_v2.py). v2_stitch_nasa.tex: per group, label SD, mean RMSE (x1e-3) over
-    held-out cells of the mean predictor and every estimator, grids from training cells only (mode "fold").
+    held-out cells of the mean predictor and the main-text estimators, grids from training cells only (mode "fold");
+    v2_stitch_nasa_full.tex: the same for every estimator (supplement).
     v2_stitch_nasa_tests.tex: paired comparisons over cells (ratio of means, wins, sign and Wilcoxon p).
     v2_stitch_nasa_walk.tex: per-cell RMSE of the 4 walk cells.'''
     import numpy as np
@@ -853,11 +854,17 @@ def table_v2_stitch_nasa(root='results/stitch_nasa_v2', mode='fold'):
         return
     sfx = '' if mode == 'fold' else f'_{mode}'          # group mode (transductive grids, as in the paper) for attribution
     lab = pd.read_csv(os.path.join(root, 'labels.csv')).set_index(['group', 'mode'])
-    cols = ['mean', 'thr', 'current', 'hist', 'hist-w', 'hist-w+pairs', 'stitch', 'stitch-ir', 'dqdocv', 'dqdocv-lin',
-            'ocv', 'ocv-lin']
+    # v2_stitch_nasa.tex (main text): reduced column set; v2_stitch_nasa_full.tex (supplement): every estimator.
+    # stitch-lin (two-coefficient map of the stitched total) is undefined at references where the memory does not
+    # yet cover the grid (the same holds for dqdocv-lin and ocv-lin); its RMSE is over the defined references.
+    main_cols = ['mean', 'thr', 'current', 'hist', 'hist-w', 'hist-w+pairs', 'stitch', 'stitch-ir', 'stitch-lin', 'ocv']
+    cols = ['mean', 'thr', 'current', 'hist', 'hist-w', 'hist-w+pairs', 'stitch', 'stitch-ir', 'stitch-lin', 'dqdocv',
+            'dqdocv-lin', 'ocv', 'ocv-lin']
     names = {'topup': 'Charge to full, 2 A', 'walk': 'Random walk, 0.75--4.5 A'}
-    lines = ['% group & cells & label SD (pooled) x1e-3 & ' + ' & '.join(cols) + ' (mean RMSE x1e-3 over held-out '
-             f'cells; {mode} grids)']
+    lines = ['% group & cells & label SD (pooled) x1e-3 & ' + ' & '.join(main_cols) + ' (mean RMSE x1e-3 over '
+             f'held-out cells; {mode} grids)']
+    flines = ['% group & cells & label SD (pooled) x1e-3 & ' + ' & '.join(cols) + ' (mean RMSE x1e-3 over held-out '
+              f'cells; {mode} grids)']
     tlines = ['% group & comparison & ratio of means & cells won & sign-test p & Wilcoxon p (over held-out cells)']
     for g in ('topup', 'walk'):
         f = os.path.join(root, f'{g}_{mode}.csv')
@@ -866,7 +873,9 @@ def table_v2_stitch_nasa(root='results/stitch_nasa_v2', mode='fold'):
         t = pd.read_csv(f).pivot_table(index='cell', columns='method', values='RMSE') * 1000
         L = lab.loc[(g, mode)]
         lines.append(f'{names[g]} & {len(t)} & {1000 * L.sd_pooled:.1f} & ' +
-                     ' & '.join(f'{t[c].mean():.1f}' if c in t else '--' for c in cols) + ' \\\\')
+                     ' & '.join(f'{t[c].mean():.1f}' if c in t else '--' for c in main_cols) + ' \\\\')
+        flines.append(f'{names[g]} & {len(t)} & {1000 * L.sd_pooled:.1f} & ' +
+                      ' & '.join(f'{t[c].mean():.1f}' if c in t else '--' for c in cols) + ' \\\\')
         te = pd.read_csv(os.path.join(root, f'{g}_{mode}_tests.csv'))
         for _, r in te.iterrows():
             pw = '--' if not np.isfinite(r.p_wilcoxon) else f'{r.p_wilcoxon:.2g}'
@@ -878,6 +887,7 @@ def table_v2_stitch_nasa(root='results/stitch_nasa_v2', mode='fold'):
                 wl.append(f'{c} & ' + ' & '.join(f'{t.loc[c, m]:.1f}' if m in t else '--' for m in cols) + ' \\\\')
             write(f'v2_stitch_nasa_walk{sfx}.tex', '\n'.join(wl) + '\n')
     write(f'v2_stitch_nasa{sfx}.tex', '\n'.join(lines) + '\n')
+    write(f'v2_stitch_nasa_full{sfx}.tex', '\n'.join(flines) + '\n')
     write(f'v2_stitch_nasa_tests{sfx}.tex', '\n'.join(tlines) + '\n')
 
 

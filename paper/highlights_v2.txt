@@ -1,0 +1,5 @@
+A widely reused PINN benchmark leaks each test battery's lifetime via normalization
+Total charged capacity comes close to full-curve models; a partial charge does not
+On one partial charge, deep models and pretraining do not beat gradient boosting
+Pre-specified tests: stitched past charges do not beat a history average
+In ten home storage systems, voltage-window estimates lose to a trend in time
