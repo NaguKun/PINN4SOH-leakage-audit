@@ -1,0 +1,66 @@
+{
+ "stage": "pi13",
+ "TOP1": "V04|c0|M10|k0|s3|p1",
+ "E5": [
+  "V04|c0|M10|k0|s3|p1",
+  "V04|q2|M10|k0|s3|p1",
+  "V04|c0|M10|k0|s0|p1",
+  "V04|c0|M10|k0|s3|p0",
+  "V04|c0|M10|k0|s3|p6"
+ ],
+ "configs": {
+  "V04|c0|M10|k0|s3|p1": {
+   "V": "V04",
+   "C": "c0",
+   "M": "M10",
+   "K": "k0",
+   "S": "s3",
+   "P": "p1"
+  },
+  "V04|q2|M10|k0|s3|p1": {
+   "V": "V04",
+   "C": "q2",
+   "M": "M10",
+   "K": "k0",
+   "S": "s3",
+   "P": "p1"
+  },
+  "V04|c0|M10|k0|s0|p1": {
+   "V": "V04",
+   "C": "c0",
+   "M": "M10",
+   "K": "k0",
+   "S": "s0",
+   "P": "p1"
+  },
+  "V04|c0|M10|k0|s3|p0": {
+   "V": "V04",
+   "C": "c0",
+   "M": "M10",
+   "K": "k0",
+   "S": "s3",
+   "P": "p0"
+  },
+  "V04|c0|M10|k0|s3|p6": {
+   "V": "V04",
+   "C": "c0",
+   "M": "M10",
+   "K": "k0",
+   "S": "s3",
+   "P": "p6"
+  }
+ },
+ "variants": [
+  "V04"
+ ],
+ "dev_J_TOP1": 0.6608390107676488,
+ "dev_J_E5": 0.6508725319406632,
+ "dev_J_pi4dlc": 0.7867055497229156,
+ "dev_J_G1": 0.7697036978994235,
+ "code_sha256": {
+  "pi13.py": "032faee180c7cc588af8056ffa2e4ceb3dc5a72849bc1854a01693c087a9eef7",
+  "pi13_eval.py": "0f348cc342724008c4320aa677faadbac54aa0fcb5945ff153b4836f1ac49d88",
+  "pi13_check.py": "d6ea3a56216d5fdb8addd4affaaa6e915bf42ce945ad5724d703bc00c9ca45d7"
+ },
+ "definition": "see research_notes/paper1/pi13_prereg.md \u00a72; E5 = mean of the final predictions of the 5 configurations"
+}
