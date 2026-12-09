@@ -1,3 +1,34 @@
+# PINN4SOH leakage audit
+
+Code, pre-registrations and analysis for the paper *When the full charge is the label: a leakage audit and a leak-free evaluation of battery health estimation from partial charges* (under review).
+
+This repository is a fork of [wang-fujin/PINN4SOH](https://github.com/wang-fujin/PINN4SOH) (Wang et al., Nature Communications 2024). The upstream code and its README are kept below unchanged. Our additions:
+
+| Path | Content |
+|---|---|
+| `paper/` | LaTeX sources (`main_v2.tex`, `supplementary_v2.tex`), `tables.py` (regenerates every table and checks the numbers quoted in the text), `fig_*_v2.py` (figures) |
+| `pcdvn/` | leak-free evaluation, stitching, partial-window comparison (`partial_fair.py`, `partial_fair_analysis.py`), uncertainty analysis |
+| `audit/`, `research_notes/` | census of 51 public repositories, re-run protocols and pre-registrations (with SHA-256 of each frozen protocol) |
+| `kaggle/` | kernels used for the heavy training runs |
+| `results analysis/` | merging and analysis scripts for the per-run results |
+
+## Reproducing the tables
+
+Per-run results are large (about 5 GB) and are **not** in this repository; they are deposited at **[Zenodo DOI to be added]**. Download them into `results/`, then:
+
+```
+python paper/tables.py        # regenerates the tables and asserts the numbers quoted in the paper
+cd paper && tectonic -X compile main_v2.tex
+```
+
+Preprocessed XJTU, TJU, HUST and MIT data are those released by Wang et al.; the raw XJTU files are on the upstream project page. Other datasets (KIT, RWTH, NASA) are downloaded from their original sources; see Data availability in the paper.
+
+## Licence
+
+Our additions: [licence to be chosen by the authors]. The upstream repository carries no licence file, so its code and data keep the upstream terms.
+
+---
+
 # PINN4SOH
 This code is for our paper: [Physics-informed neural network for lithium-ion battery degradation stable modeling and prognosis](https://www.nature.com/articles/s41467-024-48779-z)
 

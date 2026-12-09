@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper."
+title: "PINN4SOH leakage audit"
+type: software
+authors:
+  - given-names: "Nhan T."
+    family-names: "Tu"
+  - given-names: "Thang Q."
+    family-names: "Huynh"
+  - given-names: "Thai N."
+    family-names: "Nguyen"
+  - given-names: "Toan L. M."
+    family-names: "Ho"
+  - given-names: "Thien C."
+    family-names: "Pham"
+  - given-names: "Nhan"
+    family-names: "Tran"
+preferred-citation:
+  type: article
+  title: "When the full charge is the label: a leakage audit and a leak-free evaluation of battery health estimation from partial charges"
+  authors:
+    - given-names: "Nhan T."
+      family-names: "Tu"
+    - given-names: "Thang Q."
+      family-names: "Huynh"
+    - given-names: "Thai N."
+      family-names: "Nguyen"
+    - given-names: "Toan L. M."
+      family-names: "Ho"
+    - given-names: "Thien C."
+      family-names: "Pham"
+    - given-names: "Nhan"
+      family-names: "Tran"
+  year: 2026
+  notes: "Under review"
